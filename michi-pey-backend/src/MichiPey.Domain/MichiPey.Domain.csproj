@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Pure domain: business rules only, no framework or infrastructure dependencies. -->
+  <PropertyGroup>
+    <RootNamespace>MichiPey.Domain</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="MichiPey.Domain.Tests" />
+  </ItemGroup>
+
+</Project>

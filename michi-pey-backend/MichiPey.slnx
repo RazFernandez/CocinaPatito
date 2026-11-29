@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MichiPey.Domain/MichiPey.Domain.csproj" />
+    <Project Path="src/MichiPey.Application/MichiPey.Application.csproj" />
+    <Project Path="src/MichiPey.Infrastructure/MichiPey.Infrastructure.csproj" />
+    <Project Path="src/MichiPey.Api/MichiPey.Api.csproj" />
+    <Project Path="src/MichiPey.Worker/MichiPey.Worker.csproj" />
+    <Project Path="src/MichiPey.Tools/MichiPey.Tools.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MichiPey.Domain.Tests/MichiPey.Domain.Tests.csproj" />
+    <Project Path="tests/MichiPey.Application.Tests/MichiPey.Application.Tests.csproj" />
+    <Project Path="tests/MichiPey.Infrastructure.Tests/MichiPey.Infrastructure.Tests.csproj" />
+  </Folder>
+</Solution>

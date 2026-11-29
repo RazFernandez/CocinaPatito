@@ -1,0 +1,79 @@
+# -*- mode: ruby -*-
+# vi: set ft=ruby :
+#
+# MichiPey backend — development container.
+#
+# This file ONLY creates and runs the container. It installs nothing:
+#   * provision/Dockerfile        builds the infrastructure (Ubuntu 26.04 LTS, SSH, users, ports).
+#   * provision/bootstrap.sh      installs and configures the project's dependencies. Run it yourself
+#                                 once the container is up (see "First time" below).
+#
+# First time (Docker Desktop open, from this folder):
+#   1. copy provision\michipey.env.example provision\michipey.env   and edit the values
+#   2. vagrant up --provider=docker
+#   3. vagrant ssh -c "bash /vagrant/provision/bootstrap.sh"
+#
+# Day to day:
+#   vagrant up           start the container (PostgreSQL and RabbitMQ start with it)
+#   vagrant ssh          shell inside the container; the backend is mounted at /vagrant
+#   vagrant halt         stop the container (services are stopped cleanly first)
+#   vagrant destroy -f   delete the container; the database survives in DATA_ROOT (below)
+#
+# Every port is published on 127.0.0.1 only: nothing is reachable from other machines on the network.
+
+require "fileutils"
+
+# Database files live on Windows, per developer, outside the repository:
+#   %LOCALAPPDATA%\MichiPey\postgres   PostgreSQL 18 data directory (mounted at /var/lib/postgresql)
+#   %LOCALAPPDATA%\MichiPey\backups    pg_dump files written by scripts/db-backup.sh
+# %LOCALAPPDATA% is per user, writable without administrator rights, not synced by OneDrive and not
+# cleaned like %TEMP%. The fallback keeps the Vagrantfile usable outside Windows.
+DATA_ROOT = File.join(ENV["LOCALAPPDATA"] || File.join(Dir.home, ".local", "share"), "MichiPey").tr("\\", "/")
+PG_DATA_DIR = "#{DATA_ROOT}/postgres"
+BACKUP_DIR = "#{DATA_ROOT}/backups"
+FileUtils.mkdir_p([PG_DATA_DIR, BACKUP_DIR])
+
+# host port => container port. Must match the EXPOSE list in provision/Dockerfile.
+PORTS = {
+  5433 => 5432,    # PostgreSQL 18 (5433 on Windows: a local PostgreSQL service usually owns 5432)
+  8080 => 8080,    # MichiPey.Api (HTTP; ngrok adds TLS in front of it for Pey's webhooks)
+  5672 => 5672,    # RabbitMQ AMQP (MichiPey.Api and MichiPey.Worker run inside the container)
+  15672 => 15672,  # RabbitMQ management UI
+  4040 => 4040,    # ngrok inspector (shows the webhooks Pey sends)
+}.freeze
+
+Vagrant.configure("2") do |config|
+  ENV["VAGRANT_DEFAULT_PROVIDER"] = "docker"
+
+  config.vm.provider "docker" do |docker|
+    docker.name            = "michipey-dev"
+    docker.build_dir       = "provision"
+    docker.dockerfile      = "Dockerfile"
+    docker.has_ssh         = true
+    docker.remains_running = true
+    docker.create_args     = [
+      "--hostname", "michipey-dev",
+      "--init",                  # tini as PID 1: forwards signals and reaps zombie processes
+      "--stop-timeout", "30",    # time for the entrypoint to stop PostgreSQL and RabbitMQ cleanly
+    ]
+    docker.ports   = PORTS.map { |host, guest| "127.0.0.1:#{host}:#{guest}" }
+    docker.volumes = [
+      "#{PG_DATA_DIR}:/var/lib/postgresql",
+      "#{BACKUP_DIR}:/var/backups/michipey",
+    ]
+  end
+
+  # SSH for `vagrant ssh`: key only (no passwords). Vagrant first logs in with its public insecure key
+  # (provision/keys) and immediately replaces it with a key pair generated for this machine.
+  config.ssh.username   = "vagrant"
+  config.ssh.insert_key = true
+  config.vm.network "forwarded_port", id: "ssh", guest: 22, host: 2222, host_ip: "127.0.0.1", auto_correct: true
+
+  # Only the backend folder is shared with the container. The frontend projects stay out of it.
+  config.vm.synced_folder ".", "/vagrant"
+
+  config.trigger.after :up do |trigger|
+    trigger.info = "MichiPey: first time? run  vagrant ssh -c \"bash /vagrant/provision/bootstrap.sh\"" \
+                   "  |  database files: #{PG_DATA_DIR}"
+  end
+end

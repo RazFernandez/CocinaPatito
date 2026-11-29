@@ -1,0 +1,19 @@
+# MichiPey backend — local files that must never be committed (the repository .gitignore applies too).
+
+# Local configuration and generated keys (copy provision/michipey.env.example instead)
+provision/michipey.env
+provision/michipey.keys.env
+*.env
+!*.env.example
+
+# Bootstrap logs
+.logs/
+
+# Vagrant state of this machine
+.vagrant/
+
+# Build and test output (container builds go to ~/.cache/michipey inside the container)
+bin/
+obj/
+artifacts/
+TestResults/
