@@ -44,8 +44,8 @@ flowchart TB
         NGROK["Agente ngrok"]:::edge
         subgraph BACKEND["Backend .NET 10"]
             direction TB
-            API["SplitBill.Api<br/>REST + JWT · SSE · webhook"]:::backend
-            WORKER["SplitBill.Worker<br/>registra pagos · vence QR<br/>concilia con Pey"]:::backend
+            API["MichiPey.Api<br/>REST + JWT · SSE · webhook"]:::backend
+            WORKER["MichiPey.Worker<br/>registra pagos · vence QR<br/>concilia con Pey"]:::backend
         end
         RABBIT[("RabbitMQ<br/>eventos con Wolverine")]:::data
         POSTGRES[("PostgreSQL 18<br/>datos · inbox · outbox")]:::data
@@ -116,8 +116,8 @@ flowchart LR
         EMU["Emulador Android<br/>10.0.2.2:8080"]:::host
         subgraph CT["📦 Contenedor de desarrollo"]
             direction TB
-            API["SplitBill.Api :8080"]:::svc
-            WORKER["SplitBill.Worker"]:::svc
+            API["MichiPey.Api :8080"]:::svc
+            WORKER["MichiPey.Worker"]:::svc
             PG[("PostgreSQL 18 :5432")]:::data
             MQ[("RabbitMQ :5672")]:::data
             NG["Agente ngrok"]:::edge

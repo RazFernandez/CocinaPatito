@@ -1,9 +1,9 @@
-# CocinaPatito · SplitBill — la cuenta se divide sola y cada quien paga con CoDi
+# MichiPey — la cuenta se divide sola y cada quien paga con CoDi
 
 > **Hackathon Cursor México 2026 · reto Pey**
 > Divide un gasto, genera un cobro CoDi por persona y muestra en una sola pantalla quién ya aportó y cuánto falta. Sin efectivo, sin comisiones de tarjeta, sin sumar comprobantes a mano.
 
-![Cómo funciona SplitBill con Pey](docs/pitch-diagram.png)
+![Cómo funciona MichiPey con Pey](docs/pitch-diagram.png)
 
 
 ---
@@ -14,7 +14,7 @@ Salir en grupo termina igual casi siempre: una persona paga la cuenta completa y
 
 ## La idea
 
-SplitBill convierte una cuenta compartida en **un cobro CoDi por participante**:
+MichiPey convierte una cuenta compartida en **un cobro CoDi por participante**:
 
 1. **Quien ya pagó** crea la cuenta en la app, pone el total y a los participantes.
 2. **La cuenta se divide**: en partes iguales (el sistema cuadra los centavos solo) o con el monto que cada quien decida.
