@@ -1,0 +1,47 @@
+namespace MichiPey.Domain.Common;
+
+/// <summary>Stable error codes raised by the domain. The API returns them in <c>ProblemDetails.code</c>.</summary>
+public static class DomainErrors
+{
+    /// <summary>Amount is zero, negative or has more than two decimals.</summary>
+    public const string InvalidAmount = "INVALID_AMOUNT";
+
+    /// <summary>Currency is not supported (only MXN).</summary>
+    public const string UnsupportedCurrency = "UNSUPPORTED_CURRENCY";
+
+    /// <summary>Fewer than one or more than twenty participants.</summary>
+    public const string InvalidParticipantCount = "INVALID_PARTICIPANT_COUNT";
+
+    /// <summary>A share is below the minimum allowed for the group size.</summary>
+    public const string ShareBelowMinimum = "SHARE_BELOW_MINIMUM";
+
+    /// <summary>Custom shares do not add up to the total.</summary>
+    public const string SharesDoNotMatchTotal = "SHARES_DO_NOT_MATCH_TOTAL";
+
+    /// <summary>The split method and the participant data do not agree.</summary>
+    public const string InvalidSplitInput = "INVALID_SPLIT_INPUT";
+
+    /// <summary>Title or label is empty or too long.</summary>
+    public const string InvalidText = "INVALID_TEXT";
+
+    /// <summary>The bill is not open (settled or cancelled).</summary>
+    public const string BillNotOpen = "BILL_NOT_OPEN";
+
+    /// <summary>The bill already has payments and cannot be cancelled.</summary>
+    public const string BillHasPayments = "BILL_HAS_PAYMENTS";
+
+    /// <summary>The participant does not belong to the bill.</summary>
+    public const string ParticipantNotFound = "PARTICIPANT_NOT_FOUND";
+
+    /// <summary>The participant already paid.</summary>
+    public const string ParticipantAlreadyPaid = "PARTICIPANT_ALREADY_PAID";
+
+    /// <summary>A new QR was requested before the minimum interval since the previous one.</summary>
+    public const string QrRequestedTooSoon = "QR_REQUESTED_TOO_SOON";
+
+    /// <summary>The QR attempt is not active and cannot change state.</summary>
+    public const string QrAttemptNotActive = "QR_ATTEMPT_NOT_ACTIVE";
+
+    /// <summary>The Pey reference number is not one to seven digits.</summary>
+    public const string InvalidNumRef = "INVALID_NUM_REF";
+}

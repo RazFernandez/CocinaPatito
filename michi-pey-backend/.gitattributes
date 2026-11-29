@@ -1,0 +1,13 @@
+# Normalise line endings; check out with the platform default...
+* text=auto
+
+# ...except files used inside the Linux container, which break with CRLF.
+*.sh               text eol=lf
+Vagrantfile        text eol=lf
+Dockerfile*        text eol=lf
+*.env.example      text eol=lf
+*.pub              text eol=lf
+*.sql              text eol=lf
+
+*.png              binary
+*.pdf              binary
