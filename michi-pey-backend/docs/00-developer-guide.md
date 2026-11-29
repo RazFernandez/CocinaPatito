@@ -13,22 +13,23 @@ cobra a cada participante con un QR CoDi generado a través de la API de Pey.
 | [07-flow-diagrams.md](07-flow-diagrams.md) | Flujos: crear cuenta, emitir QR, cobro, vencimiento y estados |
 
 Los documentos anteriores (01, 02, 03 y 05) se retiraron en la reorganización del repositorio y siguen
-disponibles en el historial de git. Las secciones de abajo describen la estructura anterior a esa reorganización.
+disponibles en el historial de git. Las secciones de abajo describen la estructura prevista para la solución
+MichiPey; las rutas exactas se confirmarán al implementarla dentro de `michi-pey-backend`.
 
 ## Estructura
 
 ```
 SQL/                         Scripts DDL versionados (0001_initial_schema.sql, 0002_app_role.sql)
-src/SplitBill.Domain/        Dominio puro: Money, SplitCalculator, Bill, CodiQr, eventos
-tests/SplitBill.Domain.Tests Pruebas xunit.v3 + Shouldly (TDD)
+src/MichiPey.Domain/         Dominio puro: Money, SplitCalculator, Bill, CodiQr, eventos
+tests/MichiPey.Domain.Tests  Pruebas xunit.v3 + Shouldly (TDD)
 tools/codi-qr/               Extra: script Python que dibuja el QR a partir de una respuesta de Pey
 Vagrantfile, provision/      Entorno de desarrollo: Vagrant con Docker, .NET 10 y PostgreSQL 18
 Directory.Build.props        Reglas de compilación compartidas (nullable, warnings as errors, XML docs)
 Directory.Packages.props     Versiones de paquetes centralizadas y fijas
 ```
 
-Capas pendientes (siguiente bloque): `SplitBill.Application`, `SplitBill.Infrastructure`,
-`SplitBill.Api`, `SplitBill.Worker`, Dockerfile y docker-compose.
+Capas pendientes (siguiente bloque): `MichiPey.Application`, `MichiPey.Infrastructure`,
+`MichiPey.Api`, `MichiPey.Worker`, Dockerfile y docker-compose.
 
 ## Requisitos
 
@@ -48,18 +49,18 @@ dotnet test
 Aplicar el esquema a una instancia local de PostgreSQL 18:
 
 ```bash
-docker run -d --name splitbill-pg -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=splitbill -p 5432:5432 postgres:18
+docker run -d --name michipey-pg -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=michipey -p 5432:5432 postgres:18
 ```
 
 ```bash
-docker exec -i splitbill-pg psql -U postgres -d splitbill -v ON_ERROR_STOP=1 < SQL/0001_initial_schema.sql
+docker exec -i michipey-pg psql -U postgres -d michipey -v ON_ERROR_STOP=1 < SQL/0001_initial_schema.sql
 ```
 
 ```bash
-docker exec -i splitbill-pg psql -U postgres -d splitbill -v ON_ERROR_STOP=1 < SQL/0002_app_role.sql
+docker exec -i michipey-pg psql -U postgres -d michipey -v ON_ERROR_STOP=1 < SQL/0002_app_role.sql
 ```
 
-La contraseña del rol `splitbill_app` se asigna fuera del repositorio (`ALTER ROLE … PASSWORD`).
+La contraseña del rol `michipey_app` se asigna fuera del repositorio (`ALTER ROLE … PASSWORD`).
 
 ## Reglas del proyecto
 

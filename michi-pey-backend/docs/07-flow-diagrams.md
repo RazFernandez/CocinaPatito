@@ -4,7 +4,8 @@ Cómo se comporta el sistema en cada operación importante. La explicación deta
 está en el documento PDF de diseño de esta carpeta.
 
 Renderizados: [flow-create-bill.png](flow-create-bill.png) · [flow-issue-qr.png](flow-issue-qr.png) ·
-[flow-payment.png](flow-payment.png) · [flow-expiry.png](flow-expiry.png) · [states.png](states.png)
+[flow-payment.png](flow-payment.png) · [qr-timeline.png](qr-timeline.png) · [flow-expiry.png](flow-expiry.png) ·
+[states.png](states.png)
 (y sus `.svg`).
 
 ## 1. Crear la cuenta y repartir
@@ -95,10 +96,10 @@ sequenceDiagram
     participant B as Banxico CoDi
     participant P as Pey
     participant N as ngrok
-    participant A as SplitBill.Api
+    participant A as MichiPey.Api
     participant D as PostgreSQL
     participant Q as RabbitMQ
-    participant W as SplitBill.Worker
+    participant W as MichiPey.Worker
 
     F->>C: Muestra el QR en pantalla
     C->>B: El cliente escanea y autoriza
@@ -119,7 +120,29 @@ sequenceDiagram
     F->>F: Quita el QR de la pantalla
 ```
 
-## 4. Vencimiento y conciliación
+## 4. Línea de tiempo del QR
+
+Una sola vida para Pey y para el backend, y una ventana posterior igual a la tolerancia de los
+webhooks. Los dos tiempos salen de la configuración: vida del QR 20 min y tolerancia de webhooks 5 min.
+
+```mermaid
+flowchart LR
+    classDef t0 fill:#DBEAFE,stroke:#1D4ED8,color:#0B1B3F,stroke-width:1.5px
+    classDef live fill:#DCFCE7,stroke:#15803D,color:#052E16,stroke-width:1.5px
+    classDef edge fill:#FEF3C7,stroke:#B45309,color:#1F1300,stroke-width:1.5px
+    classDef grace fill:#FFF7ED,stroke:#C2410C,color:#431407,stroke-width:1.5px,stroke-dasharray:6 4
+    classDef closed fill:#F1F5F9,stroke:#64748B,color:#0F172A,stroke-width:1.5px
+
+    T0(["Minuto 0<br/>el backend pide el QR a Pey<br/>con expiration = 1200 s"]):::t0
+    LIVE["Minutos 0 a 20<br/>QR visible y pagable<br/>webhook al instante<br/>conciliación cada 60 s"]:::live
+    T20(["Minuto 20<br/>Pey y el backend lo vencen<br/>Flutter lo oculta<br/>se borra el texto"]):::edge
+    GRACE["Minutos 20 a 25<br/>ventana de avisos tardíos<br/>igual a la tolerancia<br/>de los webhooks"]:::grace
+    T25(["Minuto 25<br/>última consulta a Pey<br/>se deja de revisar"]):::closed
+
+    T0 --> LIVE --> T20 --> GRACE --> T25
+```
+
+## 5. Vencimiento y conciliación
 
 ```mermaid
 flowchart TD
@@ -128,26 +151,34 @@ flowchart TD
     classDef check fill:#FEF3C7,stroke:#B45309,color:#1F1300,stroke-width:1.2px
     classDef done fill:#DCFCE7,stroke:#15803D,color:#052E16,stroke-width:1.5px
     classDef pey fill:#F3E8FF,stroke:#7E22CE,color:#2E1065,stroke-width:1.2px
+    classDef closed fill:#F1F5F9,stroke:#64748B,color:#0F172A,stroke-width:1.2px
 
-    A(["Cada 60 s el Worker toma<br/>los intentos ACTIVOS"]):::start
-    B["Preguntar a Pey por cada QR"]:::pey
+    A(["Cada 60 s el Worker toma los intentos ACTIVOS<br/>y los VENCIDOS hace menos de 5 min"]):::start
+    B["Preguntar a Pey por cada QR<br/>y anotar la hora de la revisión"]:::pey
     C{"¿Pey lo reporta pagado?"}:::check
     D["Registrar el pago con origen<br/>CONCILIACIÓN, igual que un webhook"]:::step
-    E{"¿Ya pasaron 20 min?"}:::check
-    F(["Sigue ACTIVO"]):::done
-    G["Marcar VENCIDO y<br/>borrar el texto escaneable"]:::step
-    H["Evento CodiQrExpired"]:::step
-    I(["SSE vencido<br/>Flutter ofrece un QR nuevo"]):::done
     J(["SSE pagado"]):::done
+    E{"¿El intento sigue ACTIVO?"}:::check
+    F{"¿Llegó al minuto 20?"}:::check
+    G(["Sigue ACTIVO"]):::done
+    H["Marcar VENCIDO y<br/>borrar el texto escaneable"]:::step
+    I(["SSE vencido<br/>Flutter ofrece un QR nuevo"]):::done
+    K{"¿Pasaron 5 min<br/>desde que venció?"}:::check
+    L(["Se revisa otra vez en 60 s"]):::done
+    M(["Cierre: deja de consultarse<br/>un aviso tardío se sigue aceptando"]):::closed
 
     A --> B --> C
     C -- "Sí" --> D --> J
     C -- "No" --> E
-    E -- "No" --> F
-    E -- "Sí" --> G --> H --> I
+    E -- "Sí" --> F
+    F -- "No" --> G
+    F -- "Sí" --> H --> I
+    E -- "No, ya VENCIDO" --> K
+    K -- "No" --> L
+    K -- "Sí" --> M
 ```
 
-## 5. Estados de la cuenta, de la persona y del intento de QR
+## 6. Estados de la cuenta, de la persona y del intento de QR
 
 ```mermaid
 stateDiagram-v2
@@ -170,8 +201,8 @@ stateDiagram-v2
         ACTIVO --> VENCIDO : pasan 20 min
         ACTIVO --> REEMPLAZADO : se pide uno nuevo
         ACTIVO --> CANCELADO : se cancela la cuenta
-        VENCIDO --> PAGADO : pago tardío confirmado
-        REEMPLAZADO --> PAGADO : pago tardío confirmado
+        VENCIDO --> PAGADO : aviso tardío confirmado
+        REEMPLAZADO --> PAGADO : aviso tardío confirmado
         PAGADO --> [*]
     }
 ```
