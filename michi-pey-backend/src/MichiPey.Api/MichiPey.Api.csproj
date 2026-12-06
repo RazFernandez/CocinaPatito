@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- HTTP API for the Flutter app, Pey webhook receiver and SSE stream. -->
+  <PropertyGroup>
+    <RootNamespace>MichiPey.Api</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MichiPey.Infrastructure\MichiPey.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="MichiPey.Infrastructure.Tests" />
+  </ItemGroup>
+
+</Project>

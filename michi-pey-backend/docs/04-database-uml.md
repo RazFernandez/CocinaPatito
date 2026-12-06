@@ -1,6 +1,6 @@
 # Diagrama UML de la base de datos (versión final de diseño)
 
-Diagrama de clases UML del esquema `splitbill` en PostgreSQL 18, actualizado con todas las
+Diagrama de clases UML del esquema `michipey` en PostgreSQL 18, actualizado con todas las
 decisiones al 28 de noviembre de 2026. Cada clase es una tabla; los atributos llevan su tipo y las
 marcas `«PK»` (llave primaria), `«FK»` (llave foránea) y `«UK»` (valor único).
 La explicación tabla por tabla está en el documento PDF de diseño de esta carpeta.
@@ -115,6 +115,7 @@ classDiagram
         issued_at : timestamptz
         expires_at : timestamptz
         burned_at : timestamptz
+        last_checked_at : timestamptz
     }
 
     class payment {

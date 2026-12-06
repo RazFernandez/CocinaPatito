@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Adapters of the hexagon: PostgreSQL (Dapper), Pey (HTTP), RabbitMQ (Wolverine), cryptography. -->
+  <PropertyGroup>
+    <RootNamespace>MichiPey.Infrastructure</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Dapper" />
+    <PackageReference Include="Npgsql" />
+    <PackageReference Include="dbup-postgresql" />
+    <PackageReference Include="WolverineFx" />
+    <PackageReference Include="WolverineFx.Postgresql" />
+    <PackageReference Include="WolverineFx.RabbitMQ" />
+    <!-- Wolverine 6 compiles its handler pipeline at run time with Roslyn (TypeLoadMode.Dynamic). -->
+    <PackageReference Include="WolverineFx.RuntimeCompilation" />
+    <PackageReference Include="Konscious.Security.Cryptography.Argon2" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MichiPey.Application\MichiPey.Application.csproj" />
+  </ItemGroup>
+
+  <!-- Static, versioned SQL scripts (db/migrations) applied by DbUp. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\db\migrations\*.sql" LogicalName="MichiPey.Migrations.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="MichiPey.Infrastructure.Tests" />
+    <InternalsVisibleTo Include="MichiPey.Api" />
+    <InternalsVisibleTo Include="MichiPey.Worker" />
+    <InternalsVisibleTo Include="MichiPey.Tools" />
+  </ItemGroup>
+
+</Project>

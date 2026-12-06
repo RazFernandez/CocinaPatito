@@ -44,8 +44,8 @@ flowchart TB
         NGROK["Agente ngrok"]:::edge
         subgraph BACKEND["Backend .NET 10"]
             direction TB
-            API["SplitBill.Api<br/>REST + JWT · SSE · webhook"]:::backend
-            WORKER["SplitBill.Worker<br/>registra pagos · vence QR<br/>concilia con Pey"]:::backend
+            API["MichiPey.Api<br/>REST + JWT · SSE · webhook"]:::backend
+            WORKER["MichiPey.Worker<br/>registra pagos · vence QR<br/>concilia con Pey"]:::backend
         end
         RABBIT[("RabbitMQ<br/>eventos con Wolverine")]:::data
         POSTGRES[("PostgreSQL 18<br/>datos · inbox · outbox")]:::data
@@ -111,13 +111,13 @@ flowchart LR
         direction TB
         VAGRANT["Vagrant<br/>vagrant up · ssh · halt"]:::host
         DOCKER["Docker Desktop"]:::host
-        TOOLS["DBeaver · pgAdmin<br/>127.0.0.1:5433"]:::host
-        BROWSER["Navegador<br/>consola RabbitMQ :15672"]:::host
-        EMU["Emulador Android<br/>10.0.2.2:8080"]:::host
+        TOOLS["DBeaver · pgAdmin<br/>127.0.0.1:45432"]:::host
+        BROWSER["Navegador<br/>consola RabbitMQ :45673"]:::host
+        EMU["Emulador Android<br/>10.0.2.2:48080"]:::host
         subgraph CT["📦 Contenedor de desarrollo"]
             direction TB
-            API["SplitBill.Api :8080"]:::svc
-            WORKER["SplitBill.Worker"]:::svc
+            API["MichiPey.Api :8080"]:::svc
+            WORKER["MichiPey.Worker"]:::svc
             PG[("PostgreSQL 18 :5432")]:::data
             MQ[("RabbitMQ :5672")]:::data
             NG["Agente ngrok"]:::edge
@@ -135,9 +135,9 @@ flowchart LR
     PHONE -- "HTTPS" --> NGE
     NGE --> NG
     NG --> API
-    TOOLS -. "5433 → 5432" .-> PG
-    BROWSER -. "15672" .-> MQ
-    EMU -. "8080" .-> API
+    TOOLS -. "45432 → 5432" .-> PG
+    BROWSER -. "45673 → 15672" .-> MQ
+    EMU -. "48080 → 8080" .-> API
     API --> PG
     API --> MQ
     MQ --> WORKER

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+
+  <!-- Background service: applies Pey webhooks from RabbitMQ, expires QRs and reconciles payments. -->
+  <PropertyGroup>
+    <RootNamespace>MichiPey.Worker</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MichiPey.Infrastructure\MichiPey.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

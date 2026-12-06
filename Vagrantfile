@@ -1,7 +1,7 @@
 # -*- mode: ruby -*-
 # vi: set ft=ruby :
 #
-# CocinaPatito / SplitBill — development environment.
+# MichiPey — development environment.
 #
 # Uses Docker as the Vagrant provider: instead of a full virtual machine, Vagrant builds and runs
 # ONE Ubuntu 24.04 container (provision/Dockerfile.dev) and provisions it with provision/bootstrap.sh,
@@ -25,18 +25,18 @@ Vagrant.configure("2") do |config|
   ENV["VAGRANT_DEFAULT_PROVIDER"] = "docker"
 
   config.vm.provider "docker" do |docker|
-    docker.name            = "cocinapatito-dev"
+    docker.name            = "michipey-dev"
     docker.build_dir       = "provision"
     docker.dockerfile      = "Dockerfile.dev"
     docker.has_ssh         = true   # Vagrant provisions and `vagrant ssh` through sshd in the container
     docker.remains_running = true
-    docker.create_args     = ["--hostname", "cocinapatito-dev"]
+    docker.create_args     = ["--hostname", "michipey-dev"]
 
     # Published ports are bound to 127.0.0.1 only: nothing is reachable from other machines.
     # PostgreSQL uses 5433 on Windows because a local PostgreSQL service usually owns 5432.
     docker.ports = [
       "127.0.0.1:5433:5432",   # PostgreSQL 18 (connect from Windows to 127.0.0.1:5433)
-      "127.0.0.1:8080:8080",   # SplitBill API (next implementation block)
+      "127.0.0.1:8080:8080",   # MichiPey API (next implementation block)
     ]
   end
 

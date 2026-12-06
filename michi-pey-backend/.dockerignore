@@ -1,0 +1,17 @@
+# Files the production image (Dockerfile) never needs. Secrets and local state stay out of the build.
+**/bin/
+**/obj/
+**/TestResults/
+artifacts/
+.vs/
+.vscode/
+.vagrant/
+.logs/
+.git/
+docs/
+tests/
+provision/
+scripts/
+*.env
+!*.env.example
+**/launchSettings.json
