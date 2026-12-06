@@ -30,13 +30,15 @@ Después, dentro de `vagrant ssh`:
 
 | Comando | Qué hace |
 |---|---|
-| `bash /vagrant/scripts/run-api.sh` | API en http://127.0.0.1:8080 (`/health/ready`) |
+| `bash /vagrant/scripts/run-api.sh` | API; desde Windows en http://127.0.0.1:48080 (`/health/ready`) |
 | `bash /vagrant/scripts/run-worker.sh` | Webhooks, vencimiento de QRs y conciliación |
 | `bash /vagrant/scripts/tunnel.sh` | URL pública de ngrok para los webhooks de Pey |
 | `bash /vagrant/scripts/test.sh` | Pruebas unitarias y de integración |
 | `bash /vagrant/scripts/db-backup.sh` | Respaldo de la base en `%LOCALAPPDATA%\MichiPey\backups` |
 | `sudo michipey-services status` | Estado de PostgreSQL y RabbitMQ |
 
+- Puertos en Windows: API 48080, PostgreSQL 45432, RabbitMQ 45672 y consola 45673, ngrok 44040, SSH 42222.
+  Se pueden cambiar con variables `MICHIPEY_HOST_*` (ver [docs/08](docs/08-entorno-local-y-webhooks.md)).
 - Los datos de PostgreSQL viven en `C:\Users\<usuario>\AppData\Local\MichiPey\postgres` y sobreviven a `vagrant destroy`.
 - Cada ejecución de bootstrap deja su log en `.logs\`.
 
@@ -70,6 +72,12 @@ Todas las rutas piden `Authorization: Bearer <accessToken>`, salvo login, refres
 | `POST /api/bills/{id}/cancel` | Cancelar (solo sin pagos) |
 | `GET /api/bills/{id}/events` | SSE con los cambios de la cuenta |
 | `POST /webhooks/pey` | Webhook de Pey (firma Standard Webhooks) |
+
+**Pruebas manuales paso a paso: [docs/09-guia-pruebas-manuales.md](docs/09-guia-pruebas-manuales.md).**
+
+**Publicar el backend en Railway: [docs/10-despliegue-railway.md](docs/10-despliegue-railway.md).**
+
+**Cómo consume la API el frontend: [docs/11-consumo-api-frontend.md](docs/11-consumo-api-frontend.md).**
 
 Decisiones del entorno y de los webhooks: [docs/08-entorno-local-y-webhooks.md](docs/08-entorno-local-y-webhooks.md).
 Diseño completo: [docs/diseno-backend-2026-11-28.pdf](docs/diseno-backend-2026-11-28.pdf).

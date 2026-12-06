@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs MichiPey.Api inside the container on 0.0.0.0:8080 (published on Windows as 127.0.0.1:8080).
+# Runs MichiPey.Api inside the container on 0.0.0.0:8080 (published on Windows as 127.0.0.1:48080 by default).
 # Uses the least-privilege database role michipey_app. Ctrl+C stops it.
 set -Eeuo pipefail
 source "$(dirname "$(readlink -f "$0")")/lib/common.sh"

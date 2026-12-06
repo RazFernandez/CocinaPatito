@@ -8,7 +8,7 @@ Decisiones tomadas el 29 de noviembre de 2026 para probar **el flujo completo en
 4. Recibir el webhook de Pey.
 5. Ver a la persona como pagada en la app.
 
-El hosting de otros entornos se decide después.
+El hosting de los entornos publicados es Railway (decidido el 6 de diciembre de 2026): ver la [guía de despliegue en Railway](10-despliegue-railway.md).
 
 ## D27 · Docker Desktop solo como motor; el contenedor lo enciende Vagrant
 
@@ -55,14 +55,28 @@ vagrant ssh -c "bash /vagrant/provision/bootstrap.sh"
 
 ## D28 · Puertos publicados solo en 127.0.0.1
 
-| Windows | Contenedor | Servicio |
-|---|---|---|
-| 127.0.0.1:2222 | 22 | SSH de Vagrant (solo con llave, sin contraseñas) |
-| 127.0.0.1:8080 | 8080 | MichiPey.Api |
-| 127.0.0.1:5433 | 5432 | PostgreSQL 18. El 5432 de Windows suele estar ocupado por un PostgreSQL local. |
-| 127.0.0.1:5672 | 5672 | RabbitMQ (AMQP) |
-| 127.0.0.1:15672 | 15672 | Consola de RabbitMQ |
-| 127.0.0.1:4040 | 4040 | Inspector de ngrok (muestra los webhooks que llegan) |
+| Windows | Contenedor | Servicio | Variable para cambiarlo |
+|---|---|---|---|
+| 127.0.0.1:42222 | 22 | SSH de Vagrant (solo con llave, sin contraseñas) | `MICHIPEY_HOST_SSH_PORT` |
+| 127.0.0.1:48080 | 8080 | MichiPey.Api | `MICHIPEY_HOST_API_PORT` |
+| 127.0.0.1:45432 | 5432 | PostgreSQL 18 | `MICHIPEY_HOST_PG_PORT` |
+| 127.0.0.1:45672 | 5672 | RabbitMQ (AMQP) | `MICHIPEY_HOST_AMQP_PORT` |
+| 127.0.0.1:45673 | 15672 | Consola de RabbitMQ | `MICHIPEY_HOST_RABBITMQ_UI_PORT` |
+| 127.0.0.1:44040 | 4040 | Inspector de ngrok (muestra los webhooks que llegan) | `MICHIPEY_HOST_NGROK_UI_PORT` |
+
+**Por qué estos puertos (cambio del 6-dic-2026):**
+
+- Al principio se usaron los puertos conocidos (2222, 8080, 5433, 5672, 15672 y 4040), pero `vagrant up` falló porque el 5433 ya estaba ocupado.
+- Esos puertos los suelen tomar un PostgreSQL de Windows, el contenedor viejo `cocinapatito-dev` u otras herramientas de desarrollo.
+- Los nuevos están en el bloque 41000–48999. Casi ningún programa usa esos puertos por defecto.
+- Además, el bloque queda debajo del rango dinámico de Windows (49152–65535), donde Hyper-V y WSL reservan puertos.
+- Dentro del contenedor los servicios conservan sus puertos estándar: la API, el Worker, ngrok y los scripts no cambian.
+
+**Si aun así un puerto está ocupado en su computadora:**
+
+1. Revisen quién lo usa: `Get-NetTCPConnection -LocalPort 45432 -State Listen`.
+2. Si no pueden liberarlo, elijan otro con su variable antes de `vagrant up`, por ejemplo: `$env:MICHIPEY_HOST_PG_PORT = "46432"`.
+3. Si el contenedor ya existe, recréenlo con `vagrant destroy -f` y `vagrant up`. La base no se pierde.
 
 - El Worker no abre puertos: solo consume de RabbitMQ y llama a Pey.
 - Como todo está atado a `127.0.0.1`, ninguna otra máquina de la red puede conectarse.
@@ -122,7 +136,7 @@ El `Vagrantfile` crea las carpetas y obtiene la ruta de la variable `LOCALAPPDAT
 |---|---|---|---|---|---|
 | **ngrok** (agente en el contenedor) | Sí, reenvía directo a `MichiPey.Api` | El nuestro (.NET) | Gratis: 1 dominio fijo por cuenta | Authtoken y dominio en `michipey.env`; `scripts/tunnel.sh` | **Elegido** |
 | Netlify Functions + `netlify dev --live` | No por sí misma. La función en la nube no ve la base local; `--live` es otro túnel hacia `localhost` | JavaScript, TypeScript o Go (no .NET) | Gratis con límites | Crear un sitio de Netlify, el CLI y una función puente | Descartado para local |
-| AWS Lambda (.NET 10, runtime `dotnet10`) | No. Haría falta una cola (SQS) y un consumidor local, o exponer local de todos modos | .NET 10 | Capa gratuita; requiere cuenta de AWS con tarjeta | IAM, Function URL o API Gateway, y SQS | Descartado para local. Candidato al hablar de hosting. |
+| AWS Lambda (.NET 10, runtime `dotnet10`) | No. Haría falta una cola (SQS) y un consumidor local, o exponer local de todos modos | .NET 10 | Capa gratuita; requiere cuenta de AWS con tarjeta | IAM, Function URL o API Gateway, y SQS | Descartado para local. Descartado también como hosting: se eligió Railway ([guía 10](10-despliegue-railway.md)). |
 | webhook.site (gratis) | Solo con `whcli forward`, y la URL gratuita caduca a los 7 días con ~100 peticiones | Ninguno (solo inspección) | Gratis | Nada para inspeccionar | **Solo como inspector puntual** |
 
 **Por qué ngrok:**
@@ -149,9 +163,9 @@ Abran tres terminales con `vagrant ssh`:
 
 | Terminal | Comando | Qué hace |
 |---|---|---|
-| 1 | `bash /vagrant/scripts/run-api.sh` | API en http://127.0.0.1:8080 |
+| 1 | `bash /vagrant/scripts/run-api.sh` | API en http://127.0.0.1:48080 (desde Windows) |
 | 2 | `bash /vagrant/scripts/run-worker.sh` | Procesa webhooks, vence QRs y concilia |
-| 3 | `bash /vagrant/scripts/tunnel.sh` | https://&lt;NGROK_DOMAIN&gt; → API; inspector en http://127.0.0.1:4040 |
+| 3 | `bash /vagrant/scripts/tunnel.sh` | https://&lt;NGROK_DOMAIN&gt; → API; inspector en http://127.0.0.1:44040 (desde Windows) |
 
 En el portal de Pey (Desarrollador → API key → Webhook), registren `https://<NGROK_DOMAIN>/webhooks/pey` y copien el secreto `whsec_…` a `PEY_WEBHOOK_SECRET`.
 
@@ -160,8 +174,10 @@ Después, el recorrido con la API:
 1. `POST /api/auth/login` con `DEV_STAFF_EMAIL` y `DEV_STAFF_PASSWORD`, y guarden el `accessToken`.
 2. `POST /api/bills` con `{"title":"Prueba","totalAmount":0.01,"currencyCode":"MXN","splitMethod":"EQUAL","participants":[{}]}`. Con 1 persona el mínimo es $0.01, como recomienda Pey.
 3. `POST /api/bills/{id}/participants/{participantId}/qr` devuelve el `qrString`.
-4. Dibujen el QR con `tools/codi-qr` o con la app Flutter y páguenlo con la app de su banco.
-5. Con `GET /api/bills/{id}/events` (SSE) verán `PARTICIPANT_PAID` y después `BILL_SETTLED`.
+4. Dibujen el QR con `qrencode` (ver la guía) o con la app Flutter y páguenlo con la app de su banco.
+5. Con `GET /api/bills/{id}/events` (SSE) verán `BILL_SETTLED`. Con varias personas, `PARTICIPANT_PAID` por cada una y `BILL_SETTLED` con la última.
+
+Los comandos exactos y todos los casos están en la [guía de pruebas manuales](09-guia-pruebas-manuales.md).
 
 Si el webhook no llega, el Worker consulta a Pey cada 60 s mientras el QR está activo y hasta 5 min después de vencer, y registra el pago por conciliación.
 
@@ -169,7 +185,7 @@ Si el webhook no llega, el Worker consulta a Pey cada 60 s mientras el QR está 
 
 - `bash /vagrant/scripts/test.sh` ejecuta las pruebas unitarias y de integración. Las de integración usan la base `michipey_test`, que crea `bootstrap.sh`.
 - Las pruebas se ejecutan **dentro del contenedor**. En Windows, Smart App Control bloquea los ejecutables de prueba recién compilados, y desactivarlo no es recomendable.
-- En Windows se puede compilar (`dotnet build MichiPey.slnx`) para el editor.
+- En Windows, Smart App Control también puede bloquear el generador de código de Wolverine (`JasperFx.SourceGenerator.dll`, error CS8034) al compilar. Si pasa, compilen dentro del contenedor: `bash /vagrant/scripts/test.sh` o `run-api.sh` ya lo hacen.
 
 ## Fuentes consultadas (29-nov-2026)
 

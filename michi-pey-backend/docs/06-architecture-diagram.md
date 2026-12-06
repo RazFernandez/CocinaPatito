@@ -111,9 +111,9 @@ flowchart LR
         direction TB
         VAGRANT["Vagrant<br/>vagrant up · ssh · halt"]:::host
         DOCKER["Docker Desktop"]:::host
-        TOOLS["DBeaver · pgAdmin<br/>127.0.0.1:5433"]:::host
-        BROWSER["Navegador<br/>consola RabbitMQ :15672"]:::host
-        EMU["Emulador Android<br/>10.0.2.2:8080"]:::host
+        TOOLS["DBeaver · pgAdmin<br/>127.0.0.1:45432"]:::host
+        BROWSER["Navegador<br/>consola RabbitMQ :45673"]:::host
+        EMU["Emulador Android<br/>10.0.2.2:48080"]:::host
         subgraph CT["📦 Contenedor de desarrollo"]
             direction TB
             API["MichiPey.Api :8080"]:::svc
@@ -135,9 +135,9 @@ flowchart LR
     PHONE -- "HTTPS" --> NGE
     NGE --> NG
     NG --> API
-    TOOLS -. "5433 → 5432" .-> PG
-    BROWSER -. "15672" .-> MQ
-    EMU -. "8080" .-> API
+    TOOLS -. "45432 → 5432" .-> PG
+    BROWSER -. "45673 → 15672" .-> MQ
+    EMU -. "48080 → 8080" .-> API
     API --> PG
     API --> MQ
     MQ --> WORKER

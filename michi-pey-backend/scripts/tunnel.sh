@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Opens the public HTTPS tunnel https://<NGROK_DOMAIN> -> MichiPey.Api (port 8080) so Pey can deliver
-# webhooks to this computer. ngrok terminates TLS; the inspector is at http://127.0.0.1:4040.
+# webhooks to this computer. ngrok terminates TLS; the inspector is at http://127.0.0.1:44040 on Windows.
 # Register in the Pey portal (once per API key):  https://<NGROK_DOMAIN>/webhooks/pey
 set -Eeuo pipefail
 source "$(dirname "$(readlink -f "$0")")/lib/common.sh"

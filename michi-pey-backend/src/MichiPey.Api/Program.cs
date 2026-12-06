@@ -60,14 +60,33 @@ builder.Services.AddRateLimiter(limiter =>
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 
-// ngrok runs inside the same container: trust X-Forwarded-* only from loopback.
+// Client address and scheme from the reverse proxy. Locally ngrok runs inside the same container, so only
+// loopback is trusted. On Railway the edge proxy is the only way in and puts the client's address in X-Real-IP.
+var proxy = configuration.GetOptions<ProxyOptions>("MichiPey:Proxy");
 builder.Services.Configure<ForwardedHeadersOptions>(forwarded =>
 {
     forwarded.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    forwarded.ForwardedForHeaderName = proxy.ClientIpHeader;
+    forwarded.ForwardLimit = 1;
     forwarded.KnownProxies.Clear();
-    forwarded.KnownProxies.Add(IPAddress.Loopback);
-    forwarded.KnownProxies.Add(IPAddress.IPv6Loopback);
+    forwarded.KnownIPNetworks.Clear();
+    if (!proxy.TrustAnyProxy)
+    {
+        forwarded.KnownProxies.Add(IPAddress.Loopback);
+        forwarded.KnownProxies.Add(IPAddress.IPv6Loopback);
+    }
 });
+
+// CORS only for browser clients (Flutter web); the Android app does not use it. Off unless origins are listed.
+var cors = configuration.GetOptions<ApiCorsOptions>("MichiPey:Cors");
+if (cors.AllowedOrigins.Count > 0)
+{
+    builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
+        .WithOrigins([.. cors.AllowedOrigins])
+        .WithMethods(HttpMethods.Get, HttpMethods.Post)
+        .WithHeaders("Authorization", "Content-Type")
+        .WithExposedHeaders("Location", "Retry-After")));
+}
 
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("postgresql", tags: ["ready"]);
 
@@ -90,6 +109,11 @@ app.Use(async (http, next) =>
     headers.CacheControl = "no-store";
     await next(http);
 });
+
+if (cors.AllowedOrigins.Count > 0)
+{
+    app.UseCors();
+}
 
 app.UseAuthentication();
 app.UseAuthorization();

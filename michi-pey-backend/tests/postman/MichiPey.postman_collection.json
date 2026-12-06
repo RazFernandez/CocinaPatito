@@ -1,0 +1,1374 @@
+{
+  "info": {
+    "name": "MichiPey · pruebas funcionales",
+    "description": "Pruebas funcionales del backend MichiPey. Cada petición trae sus verificaciones (pestaña Scripts).\n\nLa colección no guarda variables: todas viven en los entornos `MichiPey · develop`, `MichiPey · staging` y `MichiPey · production` (archivos *.postman_environment.json de esta misma carpeta). Seleccionen uno antes de ejecutar; sin entorno de MichiPey, ninguna petición sale.\n\nEn el entorno, columna **Current value** (no en Initial value), llenen `staffEmail` y `staffPassword` (en develop, los DEV_STAFF_* de michipey.env) y, en develop, `webhookSecret` (PEY_WEBHOOK_SECRET).\n\nProtecciones: `allowWrites` y `allowFakeWebhooks` deciden qué se permite en cada entorno. En production las dos son \"false\": solo corren lecturas, login, refresh y logout.\n\nEn develop, ejecuten las carpetas 1 a 5 en orden con el Runner. La carpeta 6 crea un QR real en Pey: ejecútenla aparte.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const envName = pm.environment.name;",
+          "const stage = pm.environment.get(\"michipeyEnv\");",
+          "if (!envName || !stage) {",
+          "  throw new Error(\"Seleccionen un entorno de MichiPey (develop, staging o production) en el selector de entornos, arriba a la derecha.\");",
+          "}",
+          "if (!pm.environment.get(\"baseUrl\")) {",
+          "  throw new Error(`El entorno \"${envName}\" no tiene baseUrl. Llénenla en el entorno antes de usarlo.`);",
+          "}",
+          "const path = pm.request.url.getPath();",
+          "const skip = (flag, what) => {",
+          "  console.log(`[${stage}] Se salta \"${pm.info.requestName}\": este entorno no permite ${what} (${flag} no es \"true\").`);",
+          "  pm.execution.skipRequest();",
+          "};",
+          "if (path.startsWith(\"/webhooks/\")) {",
+          "  if (pm.environment.get(\"allowFakeWebhooks\") !== \"true\") { skip(\"allowFakeWebhooks\", \"webhooks de prueba\"); }",
+          "} else if (pm.request.method !== \"GET\" && !path.startsWith(\"/api/auth/\")) {",
+          "  if (pm.environment.get(\"allowWrites\") !== \"true\") { skip(\"allowWrites\", \"crear ni modificar datos\"); }",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Sesión",
+      "item": [
+        {
+          "name": "Health (sin sesión)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health/ready",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health",
+                "ready"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Healthy\", () => pm.expect(pm.response.text()).to.eql(\"Healthy\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Me sin token -> 401",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{staffEmail}}\",\n  \"password\": \"{{staffPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"staffEmail\") || !pm.environment.get(\"staffPassword\")) {",
+                  "  throw new Error(`Llenen staffEmail y staffPassword en el entorno \"${pm.environment.name}\" (columna Current value).`);",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const s = pm.response.json();",
+                  "pm.test(\"trae accessToken y refreshToken\", () => { pm.expect(s.accessToken).to.be.a(\"string\"); pm.expect(s.refreshToken).to.be.a(\"string\"); });",
+                  "pm.environment.set(\"accessToken\", s.accessToken);",
+                  "pm.environment.set(\"refreshToken\", s.refreshToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Me",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"trae id y displayName\", () => { const me = pm.response.json(); pm.expect(me.id).to.be.a(\"string\"); pm.expect(me.displayName).to.be.a(\"string\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cuentas receptoras",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/bank-accounts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bank-accounts"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"hay una cuenta predeterminada\", () => pm.expect(pm.response.json().some(a => a.isDefault)).to.be.true);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Cuentas",
+      "item": [
+        {
+          "name": "Crear cuenta EQUAL 1000 entre 3",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/bills",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bills"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Mesa 4\",\n  \"totalAmount\": 1000.0,\n  \"currencyCode\": \"MXN\",\n  \"splitMethod\": \"EQUAL\",\n  \"participants\": [\n    {},\n    {\n      \"label\": \"Ana\"\n    },\n    {}\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "",
+                  "const b = pm.response.json();",
+                  "pm.test(\"OPEN\", () => pm.expect(b.status).to.eql(\"OPEN\"));",
+                  "pm.test(\"partes 333.34 / 333.33 / 333.33\", () => pm.expect(b.participants.map(p => p.shareAmount)).to.eql([333.34, 333.33, 333.33]));",
+                  "pm.test(\"nombres Persona 1 / Ana / Persona 3\", () => pm.expect(b.participants.map(p => p.label)).to.eql([\"Persona 1\", \"Ana\", \"Persona 3\"]));",
+                  "pm.environment.set(\"billId\", b.id);",
+                  "pm.environment.set(\"participantId\", b.participants[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Obtener la cuenta",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/bills/{{billId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bills",
+                "{{billId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"billId\")) {",
+                  "  console.log(\"Se salta \\\"\" + pm.info.requestName + \"\\\": no hay cuenta creada\");",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"es la misma cuenta\", () => pm.expect(pm.response.json().id).to.eql(pm.environment.get(\"billId\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Crear cuenta CUSTOM 300",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/bills",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bills"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Mesa 5\",\n  \"totalAmount\": 300,\n  \"splitMethod\": \"CUSTOM\",\n  \"participants\": [\n    {\n      \"label\": \"Luis\",\n      \"amount\": 120.5\n    },\n    {\n      \"amount\": 179.5\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"partes 120.50 / 179.50\", () => pm.expect(pm.response.json().participants.map(p => p.shareAmount)).to.eql([120.5, 179.5]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cancelar la cuenta",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/bills/{{billId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bills",
+                "{{billId}}",
+                "cancel"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cancelar otra vez -> 409",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/bills/{{billId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bills",
+                "{{billId}}",
+                "cancel"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"code BILL_NOT_OPEN\", () => pm.expect(pm.response.json().code).to.eql(\"BILL_NOT_OPEN\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Validaciones",
+      "item": [
+        {
+          "name": "Montos que no suman el total",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/bills",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bills"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"x\",\n  \"totalAmount\": 300,\n  \"splitMethod\": \"CUSTOM\",\n  \"participants\": [\n    {\n      \"amount\": 100\n    },\n    {\n      \"amount\": 100\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"code SHARES_DO_NOT_MATCH_TOTAL\", () => pm.expect(pm.response.json().code).to.eql(\"SHARES_DO_NOT_MATCH_TOTAL\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Menos del mínimo por persona (7 personas, $100)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/bills",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bills"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"x\",\n  \"totalAmount\": 100,\n  \"splitMethod\": \"EQUAL\",\n  \"participants\": [\n    {},\n    {},\n    {},\n    {},\n    {},\n    {},\n    {}\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"code SHARE_BELOW_MINIMUM\", () => pm.expect(pm.response.json().code).to.eql(\"SHARE_BELOW_MINIMUM\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cero personas",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/bills",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bills"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"x\",\n  \"totalAmount\": 100,\n  \"splitMethod\": \"EQUAL\",\n  \"participants\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"code INVALID_PARTICIPANT_COUNT\", () => pm.expect(pm.response.json().code).to.eql(\"INVALID_PARTICIPANT_COUNT\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Más de 20 personas",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/bills",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bills"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"x\",\n  \"totalAmount\": 1000,\n  \"splitMethod\": \"EQUAL\",\n  \"participants\": [\n    {},\n    {},\n    {},\n    {},\n    {},\n    {},\n    {},\n    {},\n    {},\n    {},\n    {},\n    {},\n    {},\n    {},\n    {},\n    {},\n    {},\n    {},\n    {},\n    {},\n    {}\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"code INVALID_PARTICIPANT_COUNT\", () => pm.expect(pm.response.json().code).to.eql(\"INVALID_PARTICIPANT_COUNT\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Moneda no admitida",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/bills",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bills"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"x\",\n  \"totalAmount\": 100,\n  \"currencyCode\": \"USD\",\n  \"splitMethod\": \"EQUAL\",\n  \"participants\": [\n    {}\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"code UNSUPPORTED_CURRENCY\", () => pm.expect(pm.response.json().code).to.eql(\"UNSUPPORTED_CURRENCY\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Campo que no existe (status)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/bills",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bills"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"x\",\n  \"totalAmount\": 100,\n  \"splitMethod\": \"EQUAL\",\n  \"participants\": [\n    {}\n  ],\n  \"status\": \"SETTLED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cuenta que no existe",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/bills/00000000-0000-0000-0000-000000000000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bills",
+                "00000000-0000-0000-0000-000000000000"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Webhook de Pey",
+      "item": [
+        {
+          "name": "Sin firma -> 401",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks/pey",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks",
+                "pey"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"code INVALID_SIGNATURE\", () => pm.expect(pm.response.json().code).to.eql(\"INVALID_SIGNATURE\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Firmado como Pey -> 200",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "webhook-id",
+                "value": "{{webhookId}}"
+              },
+              {
+                "key": "webhook-timestamp",
+                "value": "{{webhookTimestamp}}"
+              },
+              {
+                "key": "webhook-signature",
+                "value": "{{webhookSignature}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks/pey",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks",
+                "pey"
+              ]
+            },
+            "description": "Firma Standard Webhooks con la variable webhookSecret (el mismo PEY_WEBHOOK_SECRET de michipey.env). Si está vacía, la petición se salta.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"type\":\"codi.qr.payment_received\",\"transactionId\":\"tx-postman\",\"codiQrId\":\"qr-postman\",\"amount\":10,\"datePaid\":1764460800}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const secret = pm.environment.get(\"webhookSecret\");",
+                  "if (!secret) {",
+                  "  console.log(\"webhookSecret vacío: se salta el webhook firmado\");",
+                  "  pm.execution.skipRequest();",
+                  "} else {",
+                  "  const id = \"msg-postman-\" + Date.now();",
+                  "  const ts = Math.floor(Date.now() / 1000).toString();",
+                  "  const key = CryptoJS.enc.Base64.parse(secret.replace(/^whsec_/, \"\"));",
+                  "  const signature = CryptoJS.HmacSHA256(id + \".\" + ts + \".\" + pm.request.body.raw, key).toString(CryptoJS.enc.Base64);",
+                  "  pm.environment.set(\"webhookId\", id);",
+                  "  pm.environment.set(\"webhookTimestamp\", ts);",
+                  "  pm.environment.set(\"webhookSignature\", \"v1,\" + signature);",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mismo webhook otra vez -> 200 sin duplicar",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "webhook-id",
+                "value": "{{webhookId}}"
+              },
+              {
+                "key": "webhook-timestamp",
+                "value": "{{webhookTimestamp}}"
+              },
+              {
+                "key": "webhook-signature",
+                "value": "{{webhookSignature}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks/pey",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks",
+                "pey"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"type\":\"codi.qr.payment_received\",\"transactionId\":\"tx-postman\",\"codiQrId\":\"qr-postman\",\"amount\":10,\"datePaid\":1764460800}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"webhookSecret\")) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "// En la terminal de la API debe aparecer \"accepted (new: False)\"."
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Firma de otro secreto -> 401",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "webhook-id",
+                "value": "msg-falso"
+              },
+              {
+                "key": "webhook-timestamp",
+                "value": "{{webhookTimestamp}}"
+              },
+              {
+                "key": "webhook-signature",
+                "value": "v1,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks/pey",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks",
+                "pey"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"type\":\"codi.qr.payment_received\",\"transactionId\":\"tx-postman\",\"codiQrId\":\"qr-postman\",\"amount\":10,\"datePaid\":1764460800}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"webhookTimestamp\")) { pm.environment.set(\"webhookTimestamp\", Math.floor(Date.now() / 1000).toString()); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"code INVALID_SIGNATURE\", () => pm.expect(pm.response.json().code).to.eql(\"INVALID_SIGNATURE\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5. Renovar y cerrar sesión",
+      "item": [
+        {
+          "name": "Refresh",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "refresh"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const s = pm.response.json();",
+                  "pm.environment.set(\"oldRefreshToken\", pm.environment.get(\"refreshToken\"));",
+                  "pm.environment.set(\"accessToken\", s.accessToken);",
+                  "pm.environment.set(\"refreshToken\", s.refreshToken);",
+                  "pm.test(\"el refresh token cambió\", () => pm.expect(s.refreshToken).to.not.eql(pm.environment.get(\"oldRefreshToken\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reusar el refresh viejo -> 401",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "refresh"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{oldRefreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"code INVALID_REFRESH_TOKEN\", () => pm.expect(pm.response.json().code).to.eql(\"INVALID_REFRESH_TOKEN\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "El nuevo también quedó revocado -> 401",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "refresh"
+              ]
+            },
+            "description": "Al detectar que se reusó un refresh token, se cierra toda la sesión (posible robo de token).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"code INVALID_REFRESH_TOKEN\", () => pm.expect(pm.response.json().code).to.eql(\"INVALID_REFRESH_TOKEN\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "logout"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": "Login y refresh comparten un límite de 5 intentos por minuto: si corren la colección dos veces seguidas, esperen un minuto."
+    },
+    {
+      "name": "6. Con Pey (crea un QR real)",
+      "item": [
+        {
+          "name": "Crear cuenta de $0.01 para 1 persona",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/bills",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bills"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Prueba\",\n  \"totalAmount\": 0.01,\n  \"splitMethod\": \"EQUAL\",\n  \"participants\": [\n    {}\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"accessToken\")) {",
+                  "  console.log(\"Se salta \\\"\" + pm.info.requestName + \"\\\": primero ejecuten 1. Sesión > Login\");",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "",
+                  "const b = pm.response.json();",
+                  "pm.environment.set(\"peyBillId\", b.id);",
+                  "pm.environment.set(\"peyParticipantId\", b.participants[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Emitir QR",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/bills/{{peyBillId}}/participants/{{peyParticipantId}}/qr",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bills",
+                "{{peyBillId}}",
+                "participants",
+                "{{peyParticipantId}}",
+                "qr"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "",
+                  "const qr = pm.response.json();",
+                  "pm.test(\"trae qrString y vence en 20 minutos\", () => {",
+                  "  pm.expect(qr.qrString).to.be.a(\"string\").and.not.empty;",
+                  "  pm.expect(new Date(qr.expiresAt) - new Date(qr.issuedAt)).to.eql(20 * 60 * 1000);",
+                  "});",
+                  "pm.environment.set(\"qrString\", qr.qrString);",
+                  "console.log(\"qrString (dibújenlo con qrencode, guía parte D3):\", qr.qrString);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pedir otro QR antes de 15 s -> 429",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/bills/{{peyBillId}}/participants/{{peyParticipantId}}/qr",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bills",
+                "{{peyBillId}}",
+                "participants",
+                "{{peyParticipantId}}",
+                "qr"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 429\", () => pm.response.to.have.status(429));",
+                  "pm.test(\"code QR_REQUESTED_TOO_SOON\", () => pm.expect(pm.response.json().code).to.eql(\"QR_REQUESTED_TOO_SOON\"));",
+                  "pm.test(\"trae Retry-After\", () => pm.response.to.have.header(\"Retry-After\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ver la cuenta (QR activo o pagada)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/bills/{{peyBillId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bills",
+                "{{peyBillId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"peyBillId\")) {",
+                  "  console.log(\"Se salta \\\"\" + pm.info.requestName + \"\\\": no hay cuenta de Pey creada\");",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const b = pm.response.json();",
+                  "console.log(\"estado:\", b.status, \"persona:\", b.participants[0].status);",
+                  "pm.test(\"OPEN con QR activo, o SETTLED si ya se pagó\", () => {",
+                  "  if (b.status === \"SETTLED\") { pm.expect(b.participants[0].status).to.eql(\"PAID\"); }",
+                  "  else { pm.expect(b.participants[0].activeQr).to.be.an(\"object\"); }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": "Necesita PEY_API_KEY y PEY_BANK_ACCOUNT_ID reales. Crea un QR real en Pey (no cobra nada hasta que alguien lo paga). Para pagar: guía, parte D3. Después de pagar, vuelvan a ejecutar 'Ver la cuenta'."
+    }
+  ]
+}

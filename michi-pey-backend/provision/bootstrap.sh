@@ -202,7 +202,7 @@ EOF
 
 # Whole file managed here (rewritten on every run). Local socket: peer authentication. TCP: passwords
 # (SCRAM) only from the container itself and from the Docker network, which is how Windows reaches
-# the port published on 127.0.0.1:5433. The superuser never logs in over TCP.
+# the port published on Windows (127.0.0.1:45432 by default, see the Vagrantfile). The superuser never logs in over TCP.
 sudo -u postgres tee "${PG_CONF_DIR}/pg_hba.conf" >/dev/null <<'EOF'
 # Managed by michi-pey-backend/provision/bootstrap.sh: local edits are overwritten.
 # TYPE  DATABASE  USER      ADDRESS        METHOD
@@ -372,14 +372,15 @@ log_ok "schema michipey and Wolverine storage up to date in ${DB_NAME} and ${DB_
 current_step="done"
 log_step "Bootstrap finished"
 cat <<EOF
-    Start the API:        bash /vagrant/scripts/run-api.sh       -> http://127.0.0.1:8080/health/ready
+    Start the API:        bash /vagrant/scripts/run-api.sh       -> Windows: http://127.0.0.1:48080/health/ready
     Start the Worker:     bash /vagrant/scripts/run-worker.sh    (second terminal)
-    Start the tunnel:     bash /vagrant/scripts/tunnel.sh        (third terminal; inspector http://127.0.0.1:4040)
+    Start the tunnel:     bash /vagrant/scripts/tunnel.sh        (third terminal; inspector on Windows: http://127.0.0.1:44040)
     Run the tests:        bash /vagrant/scripts/test.sh
     Back up the database: bash /vagrant/scripts/db-backup.sh
 
-    PostgreSQL from Windows: 127.0.0.1:5433, database ${DB_NAME}, users ${DB_OWNER_USER} / ${MICHIPEY_APP_DB_ROLE}
-    RabbitMQ UI:             http://127.0.0.1:15672 (user ${RABBITMQ_APP_USER})
+    PostgreSQL from Windows: 127.0.0.1:45432, database ${DB_NAME}, users ${DB_OWNER_USER} / ${MICHIPEY_APP_DB_ROLE}
+    RabbitMQ UI:             http://127.0.0.1:45673 (user ${RABBITMQ_APP_USER})
     Pey webhook URL:         https://${NGROK_DOMAIN:-<NGROK_DOMAIN>}/webhooks/pey
     Log of this run:         ${LOG_FILE}
+    (Windows ports are the Vagrantfile defaults; MICHIPEY_HOST_* variables change them.)
 EOF

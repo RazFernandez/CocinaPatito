@@ -3,6 +3,9 @@
 # Local configuration and generated keys (copy provision/michipey.env.example instead)
 provision/michipey.env
 provision/michipey.keys.env
+# Railway: input values, generated secrets and variable files (scripts/railway/prepare.sh)
+provision/railway.env
+provision/railway/
 *.env
 !*.env.example
 

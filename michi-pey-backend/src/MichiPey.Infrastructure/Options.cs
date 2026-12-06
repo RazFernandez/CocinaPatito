@@ -23,6 +23,12 @@ public sealed class DatabaseOptions
     /// <summary>Password.</summary>
     public string Password { get; set; } = string.Empty;
 
+    /// <summary>
+    /// TLS to the server. <c>Prefer</c> (default) inside a private network; <c>Require</c> over the Internet, e.g.
+    /// when <c>scripts/railway/db-setup.sh</c> reaches Railway's public TCP proxy.
+    /// </summary>
+    public SslMode SslMode { get; set; } = SslMode.Prefer;
+
     /// <summary>Builds the connection string without string concatenation.</summary>
     /// <param name="applicationName">Shown in pg_stat_activity.</param>
     public string ToConnectionString(string applicationName) => new NpgsqlConnectionStringBuilder
@@ -32,6 +38,7 @@ public sealed class DatabaseOptions
         Database = Name,
         Username = Username,
         Password = Password,
+        SslMode = SslMode,
         ApplicationName = applicationName,
         MaxPoolSize = 20,
         Timeout = 15,
