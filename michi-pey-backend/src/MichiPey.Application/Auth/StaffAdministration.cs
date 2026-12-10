@@ -12,10 +12,10 @@ namespace MichiPey.Application.Auth;
 public sealed class StaffAdministration(IUnitOfWork uow, IStaffUserRepository users, IPasswordHasher hasher, IAuditLog audit, TimeProvider clock)
 {
     /// <summary>Version of the privacy notice accepted when the account is created (LFPDPPP).</summary>
-    public const string PrivacyNoticeVersion = "2026-11";
+    public const string PrivacyNoticeVersion = StaffRules.PrivacyNoticeVersion;
 
     /// <summary>Minimum password length.</summary>
-    public const int MinPasswordLength = 12;
+    public const int MinPasswordLength = StaffRules.MinPasswordLength;
 
     /// <summary>Creates the user unless the e-mail is already registered.</summary>
     /// <param name="email">E-mail.</param>
@@ -49,7 +49,7 @@ public sealed class StaffAdministration(IUnitOfWork uow, IStaffUserRepository us
 
         var user = new StaffUser(IdGenerator.New(clock), name, hasher.Hash(password), true);
         await users.AddAsync(user, email, cancellationToken);
-        await users.AddPrivacyConsentAsync(user.Id, PrivacyNoticeVersion, clock.GetUtcNow(), cancellationToken);
+        await users.AddPrivacyConsentAsync(user.Id, PrivacyNoticeVersion, clock.GetUtcNow(), null, cancellationToken);
         await audit.WriteAsync(new AuditEntry(null, "STAFF_CREATED", "staff_user", user.Id, null), cancellationToken);
         await uow.CommitAsync(cancellationToken);
         return true;

@@ -3,8 +3,9 @@
 Todo lo que la app de MichiPey (Flutter, Android primero) necesita para hablar con el backend. Describe el contrato
 HTTP exacto: direcciones, encabezados, cuerpos, respuestas, errores, avisos en vivo y el flujo de cobro completo.
 
-Fecha: 6 de diciembre de 2026. Los ejemplos de respuesta salen de la API real corriendo con la misma imagen que se
-publica en Railway.
+Fecha: 6 de diciembre de 2026; actualizada el 10 de diciembre de 2026 con el registro desde la app y la edición del
+perfil (5.4, 5.6 y 5.7), las cuentas de cada usuario (3) y el listado de cuentas abiertas (6.6). Los ejemplos de respuesta salen de la API real corriendo con la misma imagen que se publica en
+Railway.
 
 La guía describe **qué** pedir y **qué** llega. No incluye código de la app: el diseño de pantallas y la estructura de
 Flutter están en `michi-pey-app/docs/michi-pey-design.md`.
@@ -75,13 +76,14 @@ Android no usa CORS. Si alguien corre la app en un navegador:
 | Formato | JSON en UTF-8. Peticiones con cuerpo: encabezado `Content-Type: application/json` |
 | Nombres | `camelCase` (por ejemplo `totalAmount`, `splitMethod`) |
 | Campos desconocidos | **Se rechazan** con `400`. Manden solo los campos de esta guía |
-| Autenticación | Todo, salvo login, refresh, health y el webhook de Pey, requiere `Authorization: Bearer <accessToken>` |
+| Autenticación | Todo, salvo registro, login, refresh, health y el webhook de Pey, requiere `Authorization: Bearer <accessToken>` |
 | Identificadores | UUID en texto, por ejemplo `"01a24d6d-077a-7a09-a756-c3e3babe38df"` |
 | Montos | Números JSON con hasta 2 decimales, en pesos (`333.34`). Pueden llegar como `1000.00` o `0`. Muéstrenlos con 2 decimales. **No sumen ni resten montos en la app**: el backend ya manda `paidAmount` y `pendingAmount` |
 | Moneda | Solo `MXN` |
 | Fechas | ISO 8601 con zona, en UTC, por ejemplo `"2026-12-06T22:15:20.693907+00:00"`. Conviértanlas a la hora local solo para mostrarlas. Para cuentas regresivas, comparen contra la hora actual en UTC |
 | Estados | Texto en mayúsculas: cuenta `OPEN`, `SETTLED` o `CANCELLED`; persona `PENDING` o `PAID`; reparto `EQUAL` o `CUSTOM` |
 | Tamaño | Cuerpo máximo de 1 MB |
+| Cuentas de cada usuario | Cada usuario **solo ve y opera las cuentas que él creó**. La cuenta de otro usuario responde `404`, igual que una que no existe: consultarla, verla en vivo, pedir QR o cancelarla |
 | HTTPS | En Railway y ngrok siempre `https://` |
 
 ---
@@ -111,25 +113,30 @@ Todos los errores llegan con `Content-Type: application/problem+json` y este for
 | HTTP | `code` | Cuándo | Qué hacer en la app |
 |---|---|---|---|
 | 400 | (ninguno) o `INVALID_REQUEST` | JSON mal formado, tipo incorrecto o campo que no existe | Error de programación: revisen el cuerpo |
-| 401 | (ninguno) | Falta el token, venció o no es válido | Renovar sesión (5.3) y repetir una vez |
+| 401 | (ninguno) | Falta el token, venció o no es válido; o el usuario fue desactivado | Renovar sesión (5.3) y repetir una vez |
 | 401 | `INVALID_CREDENTIALS` | Correo o contraseña incorrectos, o usuario desactivado | "Correo o contraseña incorrectos" |
 | 401 | `INVALID_REFRESH_TOKEN` | Refresh vencido, revocado o reusado | Borrar tokens e ir a login |
-| 404 | (ninguno) | La cuenta no existe | "La cuenta no existe" y volver |
-| 404 | `BILL_NOT_FOUND` | La cuenta no existe (al emitir QR o cancelar) | Igual que arriba |
+| 404 | (ninguno) | La cuenta no existe o la creó otro usuario | "La cuenta no existe" y volver |
+| 404 | `BILL_NOT_FOUND` | La cuenta no existe o la creó otro usuario (al emitir QR o cancelar) | Igual que arriba |
 | 404 | `PARTICIPANT_NOT_FOUND` | La persona no es de esa cuenta | Recargar la cuenta |
 | 409 | `BILL_NOT_OPEN` | La cuenta ya está pagada o cancelada | Recargar y mostrar su estado |
 | 409 | `BILL_HAS_PAYMENTS` | Se intentó cancelar una cuenta con pagos | "No se puede cancelar: ya hay pagos" |
 | 409 | `PARTICIPANT_ALREADY_PAID` | Se pidió QR para alguien que ya pagó | Recargar; mostrar "Pagado" |
 | 409 | `CONCURRENT_UPDATE` | Dos peticiones cambiaron lo mismo a la vez | Reintentar una vez |
+| 409 | `EMAIL_ALREADY_IN_USE` | Al registrarse o cambiar el correo, ese correo ya tiene cuenta | "Ese correo ya está registrado" |
 | 422 | `INVALID_AMOUNT` | Monto en cero, negativo o con más de 2 decimales | Validar el campo |
 | 422 | `UNSUPPORTED_CURRENCY` | Moneda distinta de `MXN` | Error de programación |
 | 422 | `INVALID_PARTICIPANT_COUNT` | Menos de 1 o más de 20 personas | Validar antes de enviar |
 | 422 | `SHARE_BELOW_MINIMUM` | Una parte queda debajo del mínimo (4.2) | Mostrar el mínimo |
 | 422 | `SHARES_DO_NOT_MATCH_TOTAL` | En `CUSTOM`, las partes no suman el total | Mostrar la diferencia |
 | 422 | `INVALID_SPLIT_INPUT` | `splitMethod` no es `EQUAL`/`CUSTOM`, o los montos no corresponden al método | Error de programación |
-| 422 | `INVALID_TEXT` | Título o etiqueta vacíos o demasiado largos | Validar el campo |
+| 422 | `INVALID_TEXT` | Título, etiqueta o nombre vacíos o demasiado largos | Validar el campo |
+| 422 | `INVALID_EMAIL` | Correo con formato no válido | Validar el campo |
+| 422 | `WEAK_PASSWORD` | Contraseña de menos de 12 o más de 128 caracteres | Validar el campo |
+| 422 | `TERMS_NOT_ACCEPTED` | Registro con `acceptedTerms` en `false` | Error de programación: no dejar enviar sin aceptar |
+| 422 | `INVALID_CURRENT_PASSWORD` | Cambio de correo sin la contraseña actual o con una incorrecta | "La contraseña actual no es correcta" |
 | 429 | `QR_REQUESTED_TOO_SOON` | Se pidió otro QR para la misma persona antes de 15 s | Esperar `retryAfterSeconds` (también en el encabezado `Retry-After`) |
-| 429 | (ninguno) | Más de 5 intentos de login o refresh por minuto desde la misma IP | "Demasiados intentos, espera un minuto" |
+| 429 | (ninguno) | Más de 5 intentos por minuto desde la misma IP sumando login, refresh, registro y cambios de perfil | "Demasiados intentos, espera un minuto" |
 | 502 | `PEY_REJECTED` | Pey rechazó la petición | "No se pudo generar el QR"; avisar al equipo de backend |
 | 503 | `PEY_UNAVAILABLE` | Pey no responde | "Intenta de nuevo en unos segundos" |
 | 503 | `PEY_NOT_CONFIGURED` | El servidor no tiene API key de Pey | Avisar al equipo de backend |
@@ -146,6 +153,9 @@ Todos los errores llegan con `Content-Type: application/problem+json` y este for
 | `totalAmount` | Mayor que 0, máximo 2 decimales |
 | `CUSTOM` | Cada persona lleva `amount` y la suma debe ser exactamente `totalAmount` |
 | `EQUAL` | Las personas **no** llevan `amount`. Los centavos que sobran se reparten de uno en uno empezando por la persona 1 (1000 entre 3 = 333.34, 333.33, 333.33) |
+| `displayName` | 1 a 80 caracteres (se recortan espacios al inicio y al final) |
+| `email` | Un solo correo, sin espacios, con dominio que tenga punto (`caja@negocio.mx`), máximo 254 caracteres. El backend lo guarda en minúsculas |
+| `password` | 12 a 128 caracteres. Sin otras reglas: frases largas son mejores que símbolos raros |
 
 ---
 
@@ -202,17 +212,23 @@ Reglas que deben respetar, o la sesión se cierra:
 3. Cuándo renovar: al recibir `401` sin `code`, o un poco antes de `accessTokenExpiresAt` (por ejemplo, 1 minuto
    antes). Repitan la petición original **una sola vez**; si vuelve a dar `401`, manden a login.
 4. Si el refresh responde `401 INVALID_REFRESH_TOKEN`, borren los tokens y manden a login.
-5. Login y refresh comparten el límite de 5 por minuto por IP.
+5. Login, refresh, registro y cambio de perfil comparten el límite de 5 por minuto por IP.
 
 ### 5.4 Usuario actual
 
 `GET /api/auth/me` → `200`:
 
 ```json
-{ "id": "0193f1c2-...", "displayName": "Ana López" }
+{
+  "id": "0193f1c2-7c1e-7d3a-9a51-2b6f0c4e8d11",
+  "displayName": "Cocina Patito",
+  "email": "caja@cocinapatito.mx"
+}
 ```
 
-Útil al abrir la app para comprobar que la sesión guardada sigue viva.
+Útil al abrir la app para comprobar que la sesión guardada sigue viva, y en la pantalla de Configuración. Se lee de la
+base en cada llamada: un nombre o correo recién cambiado aparece de inmediato. Si el usuario fue desactivado responde
+`401`.
 
 ### 5.5 Cerrar sesión
 
@@ -225,6 +241,65 @@ Reglas que deben respetar, o la sesión se cierra:
 Respuesta `204` sin cuerpo. Después borren los tokens guardados. Si el access token ya venció, borren los tokens de
 todas formas y vayan a login.
 
+### 5.6 Registrarse
+
+`POST /api/auth/register` (sin `Authorization`)
+
+```json
+{
+  "displayName": "Cocina Patito",
+  "email": "caja@cocinapatito.mx",
+  "password": "una-contraseña-larga",
+  "acceptedTerms": true
+}
+```
+
+Respuesta `201` (encabezado `Location: /api/auth/me`):
+
+```json
+{
+  "id": "0193f1c2-7c1e-7d3a-9a51-2b6f0c4e8d11",
+  "displayName": "Cocina Patito",
+  "email": "caja@cocinapatito.mx"
+}
+```
+
+- Los cuatro campos son obligatorios. Si falta uno, responde `422` con el `code` de ese campo (por ejemplo, sin
+  `acceptedTerms` da `TERMS_NOT_ACCEPTED`). **No manden `termsVersion`** ni otro campo: eso se rechaza con `400`.
+  La versión del aviso de privacidad la asigna el backend (hoy `2026-11`); la app debe mostrar ese aviso.
+- `acceptedTerms` debe ser `true`; con `false` responde `422 TERMS_NOT_ACCEPTED`.
+- No devuelve tokens: después del registro manden a login (pantalla "¡Cuenta creada con éxito!" → login).
+- Errores: `409 EMAIL_ALREADY_IN_USE`, `422 INVALID_TEXT`, `422 INVALID_EMAIL`, `422 WEAK_PASSWORD`,
+  `422 TERMS_NOT_ACCEPTED`, `429` sin `code`.
+- **El registro es abierto** (decisión del 10 de diciembre de 2026): cualquier persona con la app crea un usuario activo
+  del negocio. Cada usuario solo ve y opera las cuentas que él creó (3).
+
+### 5.7 Editar el perfil
+
+`PATCH /api/auth/me` **con** `Authorization: Bearer <accessToken>`. Manden solo lo que cambia (al menos uno de
+`displayName` o `email`); el usuario siempre es el del token.
+
+Cambiar el nombre:
+
+```json
+{ "displayName": "Cocina Patito CDMX" }
+```
+
+Cambiar el correo (pide la contraseña actual, porque el correo es el usuario del login):
+
+```json
+{ "email": "hola@cocinapatito.mx", "currentPassword": "una-contraseña-larga" }
+```
+
+Respuesta `200` con el perfil completo, el mismo formato que `GET /api/auth/me`.
+
+- Al cambiar el correo, **esta sesión sigue abierta** y se cierran las de los demás teléfonos del mismo usuario (su
+  refresh dará `401 INVALID_REFRESH_TOKEN`). A partir de ese momento el login es con el correo nuevo.
+- La contraseña no se cambia aquí; `currentPassword` solo se usa para confirmar el cambio de correo.
+- Cuerpo vacío (`{}`) o con otros campos: `400`.
+- Errores: `401` sin `code` (token vencido o usuario desactivado), `409 EMAIL_ALREADY_IN_USE`, `422 INVALID_TEXT`,
+  `422 INVALID_EMAIL`, `422 INVALID_CURRENT_PASSWORD`, `429` sin `code`.
+
 ---
 
 ## 6. Referencia de endpoints
@@ -232,12 +307,15 @@ todas formas y vayan a login.
 | Método | Ruta | Requiere sesión | Respuesta correcta |
 |---|---|---|---|
 | GET | `/health/ready` | No | `200`, texto `Healthy` |
+| POST | `/api/auth/register` | No | `201` perfil |
 | POST | `/api/auth/login` | No | `200` tokens |
 | POST | `/api/auth/refresh` | No | `200` tokens |
 | POST | `/api/auth/logout` | Sí | `204` |
-| GET | `/api/auth/me` | Sí | `200` |
+| GET | `/api/auth/me` | Sí | `200` perfil |
+| PATCH | `/api/auth/me` | Sí | `200` perfil |
 | GET | `/api/bank-accounts` | Sí | `200` lista |
 | POST | `/api/bills` | Sí | `201` cuenta |
+| GET | `/api/bills?status=OPEN` | Sí | `200` lista |
 | GET | `/api/bills/{billId}` | Sí | `200` cuenta |
 | POST | `/api/bills/{billId}/participants/{participantId}/qr` | Sí | `201` QR |
 | POST | `/api/bills/{billId}/cancel` | Sí | `204` |
@@ -345,7 +423,8 @@ Respuesta `201` (encabezado `Location: /api/bills/{id}`), la **cuenta**:
 
 ### 6.3 Consultar una cuenta
 
-`GET /api/bills/{billId}` → `200` con la cuenta (mismo formato que 6.2), o `404` sin cuerpo útil si no existe.
+`GET /api/bills/{billId}` → `200` con la cuenta (mismo formato que 6.2), o `404` sin cuerpo útil si no existe o la
+creó otro usuario.
 
 Úsenlo al abrir la pantalla de una cuenta, al volver de segundo plano y como respaldo si los avisos en vivo fallan.
 
@@ -387,6 +466,35 @@ Reglas:
 Solo se puede si la cuenta está `OPEN` y **nadie ha pagado**. Si no: `409 BILL_HAS_PAYMENTS` o `409 BILL_NOT_OPEN`.
 Pidan confirmación al usuario antes de cancelar.
 
+### 6.6 Cuentas abiertas del usuario
+
+`GET /api/bills?status=OPEN` → `200` con las cuentas **abiertas que creó el usuario del token**, de la más nueva a la
+más vieja, máximo 50:
+
+```json
+[
+  {
+    "id": "01a24d6d-077a-7a09-a756-c3e3babe38df",
+    "title": "Mesa 4",
+    "status": "OPEN",
+    "currencyCode": "MXN",
+    "totalAmount": 1000.00,
+    "paidAmount": 333.34,
+    "pendingAmount": 666.66,
+    "splitMethod": "EQUAL",
+    "participantCount": 3,
+    "paidCount": 1,
+    "createdAt": "2026-12-10T18:15:20.693907+00:00"
+  }
+]
+```
+
+- Úsenlo para retomar un cobro si la app se cerró, se reinstaló o el usuario entró desde otro teléfono **con el mismo
+  usuario**. Con el `id`, abran la cuenta (6.3) y reconecten los avisos en vivo (7).
+- Si no tiene cuentas abiertas, llega `[]`.
+- `status` es obligatorio y por ahora solo acepta `OPEN`. Sin él o con otro valor: `400`.
+- Es un resumen: el detalle de las personas y sus QR está en `GET /api/bills/{billId}`.
+
 ---
 
 ## 7. Avisos en vivo (SSE)
@@ -401,6 +509,8 @@ GET /api/bills/{billId}/events
 Authorization: Bearer <accessToken>
 Accept: text/event-stream
 ```
+
+Si la cuenta no existe o la creó otro usuario, responde `404` sin abrir el flujo.
 
 La respuesta `200` no termina: llegan bloques de texto separados por una línea vacía. Cada bloque trae una línea
 `event:` y una línea `data:` con JSON:
@@ -463,7 +573,7 @@ cuenta esté `OPEN`.
 | # | Pantalla o momento | Llamada | Qué mostrar |
 |---|---|---|---|
 | 1 | Abrir la app | Si hay tokens guardados: `GET /api/auth/me` (con renovación si da `401`) | Si funciona, ir al inicio; si no, login |
-| 2 | Login | `POST /api/auth/login` | Errores: credenciales incorrectas o demasiados intentos |
+| 2 | Login (o registro antes, 5.6) | `POST /api/auth/login` | Errores: credenciales incorrectas o demasiados intentos |
 | 3 | Nueva cuenta | `POST /api/bills` | Validar antes con las reglas de 4.2 |
 | 4 | Detalle de la cuenta | Abrir SSE `GET /api/bills/{id}/events` | Lista de personas con monto y estado; totales `paidAmount` y `pendingAmount` |
 | 5 | Cobrar a una persona | `POST .../participants/{participantId}/qr` | Pantalla del QR: `qrString` dibujado, monto y cuenta regresiva hasta `expiresAt` |
@@ -471,14 +581,17 @@ cuenta esté `OPEN`.
 | 7 | Venció el QR sin pago | (llega `QR_EXPIRED` por SSE; la cuenta regresiva también llega a cero) | Botón "Generar QR nuevo", activo desde `nextQrAvailableAt` |
 | 8 | Pagaron todos | (llega `BILL_SETTLED`) | "Cuenta pagada"; cerrar el flujo |
 | 9 | Cancelar (solo sin pagos) | `POST /api/bills/{id}/cancel` | Confirmación previa; luego "Cancelada" |
-| 10 | Cerrar sesión | `POST /api/auth/logout` | Borrar tokens; ir a login |
+| 10 | Configuración | `GET /api/auth/me`; al guardar, `PATCH /api/auth/me` (5.7) | Nombre y correo actuales |
+| 11 | Cerrar sesión | `POST /api/auth/logout` | Borrar tokens; ir a login |
 
 Notas del flujo:
 
 - Un pago **solo** se confirma por el backend (aviso SSE o consulta de la cuenta). Nunca marquen "Pagado" porque el
   usuario lo diga o porque se cerró el QR.
-- Varios teléfonos pueden ver la misma cuenta: todos reciben los mismos avisos.
-- Si la app se cierra a mitad del cobro, al volver basta con `GET /api/bills/{id}` y reconectar el SSE.
+- Varios teléfonos pueden ver la misma cuenta **si usan el mismo usuario**: todos reciben los mismos avisos. Otro
+  usuario no la ve.
+- Si la app se cierra a mitad del cobro, al volver: `GET /api/bills?status=OPEN` (6.6) para encontrar la cuenta, luego
+  `GET /api/bills/{id}` y reconectar el SSE.
 
 ---
 
@@ -496,5 +609,9 @@ Notas del flujo:
 | 8 | SSE reconecta | Activar modo avión 10 s y desactivarlo: la cuenta se actualiza sola |
 | 9 | Pago marcado solo por el backend | Pagar $0.01 y ver "Pagado" sin tocar nada |
 | 10 | Botón de QR nuevo respeta `nextQrAvailableAt` y `429` | Pedir dos QR seguidos para la misma persona |
+| 11 | Registro valida igual que el backend | Probar nombre de 81 caracteres, contraseña de 11 y correo sin dominio |
+| 12 | Cambio de correo pide la contraseña actual | Cambiarlo con contraseña incorrecta: `422 INVALID_CURRENT_PASSWORD` |
+| 13 | Retomar un cobro tras cerrar la app | Crear una cuenta, cerrar la app a la fuerza, abrirla: debe aparecer en cuentas abiertas |
+| 14 | Un usuario no ve las cuentas de otro | Entrar con otro usuario: la lista sale vacía y abrir el `id` de la otra cuenta da `404` |
 
 Para probar sin la app, la colección de Postman (`tests/postman`, guía 09) hace estas mismas llamadas.

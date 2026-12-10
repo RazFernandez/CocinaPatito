@@ -83,7 +83,7 @@ if (cors.AllowedOrigins.Count > 0)
 {
     builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
         .WithOrigins([.. cors.AllowedOrigins])
-        .WithMethods(HttpMethods.Get, HttpMethods.Post)
+        .WithMethods(HttpMethods.Get, HttpMethods.Post, HttpMethods.Patch)
         .WithHeaders("Authorization", "Content-Type")
         .WithExposedHeaders("Location", "Retry-After")));
 }

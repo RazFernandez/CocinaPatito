@@ -162,7 +162,35 @@ public sealed class ApiContractTests
         Should.Throw<JsonException>(() => JsonSerializer.Deserialize("""{"email":null,"password":"x"}""", ApiJsonContext.Default.LoginRequest));
     }
 
+    [Fact]
+    public void Register_request_rejects_fields_the_backend_assigns()
+    {
+        var request = JsonSerializer.Deserialize(
+            """{"displayName":"Cocina Patito","email":"caja@cocinapatito.mx","password":"una-contraseña-larga","acceptedTerms":true}""",
+            ApiJsonContext.Default.RegisterRequest)!;
+        request.AcceptedTerms.ShouldBeTrue();
+
+        Should.Throw<JsonException>(() => JsonSerializer.Deserialize(
+            """{"displayName":"x","email":"a@b.mx","password":"una-contraseña-larga","acceptedTerms":true,"termsVersion":"2026-12-v1"}""",
+            ApiJsonContext.Default.RegisterRequest));
+    }
+
+    [Fact]
+    public void Profile_update_accepts_partial_bodies_but_not_other_fields()
+    {
+        var request = JsonSerializer.Deserialize("""{"displayName":"Cocina Patito CDMX"}""", ApiJsonContext.Default.UpdateProfileRequest)!;
+        request.Email.ShouldBeNull();
+
+        Should.Throw<JsonException>(() => JsonSerializer.Deserialize("""{"status":"DISABLED"}""", ApiJsonContext.Default.UpdateProfileRequest));
+        Should.Throw<JsonException>(() => JsonSerializer.Deserialize("""{"password":"nueva-contraseña-12"}""", ApiJsonContext.Default.UpdateProfileRequest));
+    }
+
     [Theory]
+    [InlineData(DomainErrors.EmailAlreadyInUse, 409)]
+    [InlineData(DomainErrors.InvalidEmail, 422)]
+    [InlineData(DomainErrors.WeakPassword, 422)]
+    [InlineData(DomainErrors.TermsNotAccepted, 422)]
+    [InlineData(DomainErrors.InvalidCurrentPassword, 422)]
     [InlineData(DomainErrors.ShareBelowMinimum, 422)]
     [InlineData(DomainErrors.ParticipantAlreadyPaid, 409)]
     [InlineData(DomainErrors.BillNotOpen, 409)]

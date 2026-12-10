@@ -35,8 +35,10 @@ internal static partial class Endpoints
         var auth = app.MapGroup("/api/auth").WithTags("Auth");
         auth.MapPost("/login", LoginAsync).AllowAnonymous().RequireRateLimiting(LoginRateLimit);
         auth.MapPost("/refresh", RefreshAsync).AllowAnonymous().RequireRateLimiting(LoginRateLimit);
+        auth.MapPost("/register", RegisterAsync).AllowAnonymous().RequireRateLimiting(LoginRateLimit);
         auth.MapPost("/logout", LogoutAsync);
-        auth.MapGet("/me", (ClaimsPrincipal user) => TypedResults.Ok(new MeResponse(UserId(user), user.FindFirstValue(JwtRegisteredClaimNames.Name) ?? string.Empty)));
+        auth.MapGet("/me", GetMeAsync);
+        auth.MapPatch("/me", UpdateMeAsync).RequireRateLimiting(LoginRateLimit);
 
         var api = app.MapGroup("/api").WithTags("Bills");
         api.MapGet("/bank-accounts", async (IUnitOfWork uow, IBankAccountRepository accounts, CancellationToken ct) =>
@@ -47,6 +49,7 @@ internal static partial class Endpoints
             return TypedResults.Ok(list);
         });
         api.MapPost("/bills", CreateBillAsync);
+        api.MapGet("/bills", ListBillsAsync);
         api.MapGet("/bills/{billId:guid}", GetBillAsync);
         api.MapPost("/bills/{billId:guid}/participants/{participantId:guid}/qr", IssueQrAsync);
         api.MapPost("/bills/{billId:guid}/cancel", CancelBillAsync);
@@ -69,6 +72,34 @@ internal static partial class Endpoints
         return tokens is null ? Unauthorized("INVALID_REFRESH_TOKEN", "The session expired. Log in again.") : TypedResults.Ok(tokens);
     }
 
+    private static async Task<Created<MeResponse>> RegisterAsync(
+        RegisterRequest request, StaffAccounts accounts, HttpContext http, CancellationToken ct)
+    {
+        var profile = await accounts.RegisterAsync(
+            new RegisterStaffCommand(request.DisplayName, request.Email, request.Password, request.AcceptedTerms, ClientIp(http)), ct);
+        return TypedResults.Created("/api/auth/me", ToMe(profile));
+    }
+
+    /// <summary>Reads the profile from the database, not from the token, so a changed name or e-mail shows at once.</summary>
+    private static async Task<Results<Ok<MeResponse>, UnauthorizedHttpResult>> GetMeAsync(
+        StaffAccounts accounts, ClaimsPrincipal user, CancellationToken ct) =>
+        await accounts.GetProfileAsync(UserId(user), ct) is { } profile ? TypedResults.Ok(ToMe(profile)) : TypedResults.Unauthorized();
+
+    private static async Task<Results<Ok<MeResponse>, UnauthorizedHttpResult>> UpdateMeAsync(
+        UpdateProfileRequest request, StaffAccounts accounts, ClaimsPrincipal user, HttpContext http, CancellationToken ct)
+    {
+        if (request.DisplayName is null && request.Email is null)
+        {
+            throw new BadHttpRequestException("Send displayName, email or both.");
+        }
+
+        var profile = await accounts.UpdateProfileAsync(
+            new UpdateProfileCommand(UserId(user), SessionId(user), request.DisplayName, request.Email, request.CurrentPassword, ClientIp(http)), ct);
+        return profile is null ? TypedResults.Unauthorized() : TypedResults.Ok(ToMe(profile));
+    }
+
+    private static MeResponse ToMe(StaffProfile profile) => new(profile.Id, profile.DisplayName, profile.Email);
+
     private static async Task<NoContent> LogoutAsync(RefreshRequest request, AuthService auth, ClaimsPrincipal user, HttpContext http, CancellationToken ct)
     {
         await auth.LogoutAsync(UserId(user), request.RefreshToken, ClientIp(http), ct);
@@ -90,8 +121,22 @@ internal static partial class Endpoints
         return TypedResults.Created($"/api/bills/{view.Id}", view);
     }
 
-    private static async Task<Results<Ok<BillView>, NotFound>> GetBillAsync(Guid billId, BillQueries queries, CancellationToken ct) =>
-        await queries.GetAsync(billId, ct) is { } view ? TypedResults.Ok(view) : TypedResults.NotFound();
+    /// <summary>Open bills of the authenticated user, to resume charging after the app closes. Only <c>status=OPEN</c> exists.</summary>
+    private static async Task<Ok<IReadOnlyList<BillSummary>>> ListBillsAsync(
+        string? status, BillQueries queries, ClaimsPrincipal user, CancellationToken ct)
+    {
+        if (!string.Equals(status, "OPEN", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new BadHttpRequestException("Only status=OPEN is supported.");
+        }
+
+        return TypedResults.Ok(await queries.ListOpenAsync(UserId(user), ct));
+    }
+
+    /// <summary>Another user's bill answers 404, the same as a bill that does not exist.</summary>
+    private static async Task<Results<Ok<BillView>, NotFound>> GetBillAsync(
+        Guid billId, BillQueries queries, ClaimsPrincipal user, CancellationToken ct) =>
+        await queries.GetAsync(billId, UserId(user), ct) is { } view ? TypedResults.Ok(view) : TypedResults.NotFound();
 
     private static async Task<Results<Created<QrView>, ProblemHttpResult>> IssueQrAsync(
         Guid billId, Guid participantId, IssueQrHandler handler, ClaimsPrincipal user, HttpContext http, CancellationToken ct)
@@ -119,17 +164,26 @@ internal static partial class Endpoints
 
     /// <summary>
     /// SSE (D19): first a SNAPSHOT of the bill, then the bill again after every change, and a PING every
-    /// 20 s. The stream ends after the bill is settled or cancelled.
+    /// 20 s. The stream ends after the bill is settled or cancelled. A bill that does not exist or belongs to another
+    /// user answers 404 before the stream opens.
     /// </summary>
-    private static ServerSentEventsResult<BillStreamMessage> StreamBill(
-        Guid billId, BillEventHub hub, IServiceScopeFactory scopes, CancellationToken ct) =>
-        TypedResults.ServerSentEvents(StreamAsync(billId, hub, scopes, ct));
+    private static async Task<Results<ServerSentEventsResult<BillStreamMessage>, NotFound>> StreamBill(
+        Guid billId, BillQueries queries, BillEventHub hub, IServiceScopeFactory scopes, ClaimsPrincipal user, CancellationToken ct)
+    {
+        var staffUserId = UserId(user);
+        if (await queries.GetAsync(billId, staffUserId, ct) is null)
+        {
+            return TypedResults.NotFound();
+        }
+
+        return TypedResults.ServerSentEvents(StreamAsync(billId, staffUserId, hub, scopes, ct));
+    }
 
     private static async IAsyncEnumerable<SseItem<BillStreamMessage>> StreamAsync(
-        Guid billId, BillEventHub hub, IServiceScopeFactory scopes, [EnumeratorCancellation] CancellationToken ct)
+        Guid billId, Guid staffUserId, BillEventHub hub, IServiceScopeFactory scopes, [EnumeratorCancellation] CancellationToken ct)
     {
         using var subscription = hub.Subscribe(billId);
-        var snapshot = await LoadAsync(billId, scopes, ct);
+        var snapshot = await LoadAsync(billId, staffUserId, scopes, ct);
         if (snapshot is null)
         {
             yield break;
@@ -160,15 +214,15 @@ internal static partial class Endpoints
                 continue;
             }
 
-            snapshot = await LoadAsync(billId, scopes, ct) ?? snapshot;
+            snapshot = await LoadAsync(billId, staffUserId, scopes, ct) ?? snapshot;
             yield return new SseItem<BillStreamMessage>(new BillStreamMessage(change, snapshot), "bill");
         }
     }
 
-    private static async Task<BillView?> LoadAsync(Guid billId, IServiceScopeFactory scopes, CancellationToken ct)
+    private static async Task<BillView?> LoadAsync(Guid billId, Guid staffUserId, IServiceScopeFactory scopes, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<BillQueries>().GetAsync(billId, ct);
+        return await scope.ServiceProvider.GetRequiredService<BillQueries>().GetAsync(billId, staffUserId, ct);
     }
 
     /// <summary>
@@ -228,6 +282,10 @@ internal static partial class Endpoints
         Guid.TryParse(user.FindFirstValue(JwtRegisteredClaimNames.Sub), out var id)
             ? id
             : throw new UnauthorizedAccessException("The access token has no valid subject.");
+
+    /// <summary>Refresh token of the current session; null for access tokens issued before the <c>sid</c> claim existed.</summary>
+    private static Guid? SessionId(ClaimsPrincipal user) =>
+        Guid.TryParse(user.FindFirstValue(JwtRegisteredClaimNames.Sid), out var id) ? id : null;
 
     private static string? ClientIp(HttpContext http) => http.Connection.RemoteIpAddress?.ToString();
 

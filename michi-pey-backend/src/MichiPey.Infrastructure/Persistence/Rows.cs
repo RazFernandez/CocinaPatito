@@ -24,6 +24,20 @@ internal sealed class BillRow
     public DateTime? CancelledAt { get; set; }
 }
 
+internal sealed class BillSummaryRow
+{
+    public Guid Id { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public string Status { get; set; } = string.Empty;
+    public string CurrencyCode { get; set; } = string.Empty;
+    public decimal TotalAmount { get; set; }
+    public string SplitMethod { get; set; } = string.Empty;
+    public DateTime CreatedAt { get; set; }
+    public decimal PaidAmount { get; set; }
+    public int ParticipantCount { get; set; }
+    public int PaidCount { get; set; }
+}
+
 internal sealed class ParticipantRow
 {
     public Guid Id { get; set; }
@@ -93,6 +107,14 @@ internal sealed class StaffUserRow
     public DateTime? DeletedAt { get; set; }
 
     public StaffUser ToModel() => new(Id, DisplayName, PasswordHash, Status == "ACTIVE" && DeletedAt is null);
+}
+
+internal sealed class StaffProfileRow
+{
+    public Guid Id { get; set; }
+    public string DisplayName { get; set; } = string.Empty;
+    public byte[] EmailEncrypted { get; set; } = [];
+    public short EncryptionKeyVersion { get; set; }
 }
 
 internal sealed class RefreshTokenRow

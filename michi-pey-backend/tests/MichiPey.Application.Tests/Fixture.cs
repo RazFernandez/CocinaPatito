@@ -47,6 +47,8 @@ internal sealed class Fixture
         Bills.GetLockedAsync(bill.Id, Arg.Any<CancellationToken>()).Returns(bill);
         Bills.FindBillIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(bill.Id);
         Bills.LockParticipantAsync(bill.Id, Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(true);
+        // Tests that do not care about ownership act as the creator; ownership tests override it for one user.
+        Bills.IsCreatedByAsync(bill.Id, Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(true);
         return bill;
     }
 

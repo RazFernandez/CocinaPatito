@@ -94,7 +94,10 @@ public static class BillViewBuilder
     }
 }
 
-/// <summary>Reads bills for the API (read-only transaction, always rolled back).</summary>
+/// <summary>
+/// Reads bills for the API (read-only transaction, always rolled back). Each staff user only sees the bills they
+/// created (decided 10-dec-2026): another user's bill reads as if it did not exist.
+/// </summary>
 /// <param name="uow">Unit of work.</param>
 /// <param name="bills">Bill repository.</param>
 /// <param name="attempts">QR attempt repository.</param>
@@ -102,16 +105,21 @@ public static class BillViewBuilder
 /// <param name="clock">Clock.</param>
 public sealed class BillQueries(IUnitOfWork uow, IBillRepository bills, ICodiQrAttemptRepository attempts, QrTimings timings, TimeProvider clock)
 {
-    /// <summary>Returns the bill with its participants and active QRs, or null when it does not exist.</summary>
+    /// <summary>Largest number of bills returned by <see cref="ListOpenAsync"/>.</summary>
+    public const int MaxListed = 50;
+
+    /// <summary>Returns the bill with its participants and active QRs.</summary>
     /// <param name="billId">Bill identifier.</param>
+    /// <param name="staffUserId">Authenticated staff user.</param>
     /// <param name="cancellationToken">Cancellation.</param>
-    public async Task<BillView?> GetAsync(Guid billId, CancellationToken cancellationToken)
+    /// <returns>The bill, or null when it does not exist or another user created it.</returns>
+    public async Task<BillView?> GetAsync(Guid billId, Guid staffUserId, CancellationToken cancellationToken)
     {
         await uow.BeginAsync(cancellationToken);
         try
         {
             var bill = await bills.GetAsync(billId, cancellationToken);
-            if (bill is null)
+            if (bill is null || bill.CreatedByUserId != staffUserId)
             {
                 return null;
             }
@@ -119,6 +127,22 @@ public sealed class BillQueries(IUnitOfWork uow, IBillRepository bills, ICodiQrA
             var active = await attempts.ListActiveByBillAsync(billId, cancellationToken);
             var latest = await attempts.GetLatestIssuedAtByBillAsync(billId, cancellationToken);
             return BillViewBuilder.Build(bill, active, latest, timings, clock.GetUtcNow());
+        }
+        finally
+        {
+            await uow.RollbackAsync(cancellationToken);
+        }
+    }
+
+    /// <summary>Open bills of the user, newest first, at most <see cref="MaxListed"/>.</summary>
+    /// <param name="staffUserId">Authenticated staff user.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    public async Task<IReadOnlyList<BillSummary>> ListOpenAsync(Guid staffUserId, CancellationToken cancellationToken)
+    {
+        await uow.BeginAsync(cancellationToken);
+        try
+        {
+            return await bills.ListOpenByCreatorAsync(staffUserId, MaxListed, cancellationToken);
         }
         finally
         {

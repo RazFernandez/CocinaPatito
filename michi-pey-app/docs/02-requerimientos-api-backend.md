@@ -107,7 +107,7 @@ Las propuestas siguientes respetan exactamente el estilo de `11-consumo-api-fron
 |---|---|---|---|
 | `displayName` | texto | Sí | 1 a 80 caracteres (recortar espacios al inicio/final). Se guarda en `staff_user.display_name`. |
 | `email` | texto | Sí | Formato de correo válido, normalizado (trim + minúsculas antes de calcular `email_hash` y cifrar `email_encrypted`). |
-| `password` | texto | Sí | Longitud mínima definida por backend (recomendado: mínimo 8 caracteres). Se guarda con `Argon2id` en `staff_user.password_hash`. |
+| `password` | texto | Sí | **De 12 a 128 caracteres** (regla vigente del backend, confirmada el 10 de diciembre de 2026). No se recortan espacios y no se exigen mayúsculas, números ni símbolos: solo cuenta la longitud. Se guarda con `Argon2id` en `staff_user.password_hash`. |
 | `acceptedTerms` | booleano | Sí | Debe ser `true`. Si es `false`, rechazar con `422`. |
 | `termsVersion` | texto | Sí (o default en backend) | Identificador de versión del aviso/términos para insertar en `privacy_consent.notice_version`. |
 
@@ -130,7 +130,7 @@ Las propuestas siguientes respetan exactamente el estilo de `11-consumo-api-fron
 | `400` | (ninguno) o `INVALID_REQUEST` | JSON mal formado o campos desconocidos |
 | `409` | `EMAIL_ALREADY_IN_USE` | Ya existe un usuario activo con ese `email_hash` |
 | `422` | `INVALID_EMAIL` | Formato de correo inválido |
-| `422` | `WEAK_PASSWORD` | No cumple la política mínima de contraseña |
+| `422` | `WEAK_PASSWORD` | La contraseña tiene menos de 12 o más de 128 caracteres |
 | `422` | `INVALID_TEXT` | `displayName` vacío o mayor a 80 caracteres |
 | `422` | `TERMS_NOT_ACCEPTED` | `acceptedTerms` es `false` |
 | `429` | (ninguno) | Demasiados intentos desde la misma IP |
@@ -271,6 +271,6 @@ Referencia rápida para el equipo de backend sobre cuándo dispara cada petició
 Antes de implementar las 3 brechas en el backend, conviene alinear estos 4 detalles cortos:
 
 1. **Regla de registro abierto vs. D9/D10 ("un solo negocio por instalación"):** En el diseño original del backend el personal se creaba desde `bootstrap.sh` / semilla. Con `POST /api/auth/register` en la app, ¿cualquier registro crea un nuevo `staff_user` activo vinculado a la misma instalación del negocio, o quieren alguna validación/código de invitación?
-2. **Política mínima de contraseña en `POST /api/auth/register`:** Confirmar los requisitos exactos (por ejemplo, mínimo 8 caracteres) para replicar exactamente la misma validación previa en el formulario de Flutter (`1.5`).
+2. **Política mínima de contraseña en `POST /api/auth/register`:** ✅ **Resuelto (10 de diciembre de 2026):** de 12 a 128 caracteres, sin otras reglas de composición y sin recortar espacios. El formulario de Flutter (`1.5`) debe validar exactamente eso antes de enviar; si no coincide, el backend responde `422 WEAK_PASSWORD`.
 3. **Versión de términos (`termsVersion` / `privacy_consent.notice_version`):** Definir qué cadena inicial enviará el frontend (ejemplo: `"2026-12-v1"`) o si el backend asigna su versión vigente por defecto.
 4. **Cambio de correo en `PATCH /api/auth/me`:** Confirmar si al cambiar el correo electrónico la sesión actual sigue viva con el mismo JWT/refresh token (recomendado para no sacar al usuario de golpe) o si el backend prefiere revocar los demás `refresh_token` activos de otros dispositivos.

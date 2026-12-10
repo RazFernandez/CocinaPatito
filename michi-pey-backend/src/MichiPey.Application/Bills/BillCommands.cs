@@ -84,11 +84,18 @@ public sealed class BillCommands(
     /// <param name="staffUserId">Authenticated staff user.</param>
     /// <param name="clientIp">Client IP for the audit log.</param>
     /// <param name="cancellationToken">Cancellation.</param>
-    /// <exception cref="NotFoundException"><c>BILL_NOT_FOUND</c>.</exception>
+    /// <exception cref="NotFoundException"><c>BILL_NOT_FOUND</c>: it does not exist or another user created it.</exception>
     /// <exception cref="DomainException"><c>BILL_NOT_OPEN</c> or <c>BILL_HAS_PAYMENTS</c>.</exception>
     public async Task CancelAsync(Guid billId, Guid staffUserId, string? clientIp, CancellationToken cancellationToken)
     {
         await uow.BeginAsync(cancellationToken);
+        // The creator never changes, so checking it before taking the locks is safe.
+        if (!await bills.IsCreatedByAsync(billId, staffUserId, cancellationToken))
+        {
+            await uow.RollbackAsync(cancellationToken);
+            throw new NotFoundException("BILL_NOT_FOUND", "The bill does not exist.");
+        }
+
         await bills.LockAllParticipantsAsync(billId, cancellationToken);
         var active = await attempts.ListActiveByBillAsync(billId, cancellationToken);
         var lockedAttempts = new List<CodiQrAttempt>();

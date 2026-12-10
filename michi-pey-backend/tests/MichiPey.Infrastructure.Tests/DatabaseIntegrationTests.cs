@@ -135,7 +135,7 @@ public sealed class DatabaseIntegrationTests(DatabaseFixture db) : IClassFixture
         (await db.RunAsync(sp => sp.GetRequiredService<IssueQrHandler>().HandleAsync(new IssueQrCommand(staffId, bill.Id, first.Id, null), Ct)))
             .Outcome.ShouldBe(IssueQrOutcome.TooSoon);
 
-        var view = await db.RunAsync(sp => sp.GetRequiredService<BillQueries>().GetAsync(bill.Id, Ct));
+        var view = await db.RunAsync(sp => sp.GetRequiredService<BillQueries>().GetAsync(bill.Id, staffId, Ct));
         view!.Participants[0].ActiveQr!.QrString.ShouldContain(idc);
         view.Participants[0].NextQrAvailableAt.ShouldNotBeNull();
 
@@ -151,7 +151,7 @@ public sealed class DatabaseIntegrationTests(DatabaseFixture db) : IClassFixture
         await db.RunAsync(async sp => { await sp.GetRequiredService<ProcessWebhookHandler>().HandleAsync(webhookId, Ct); return 0; });
         await db.RunAsync(async sp => { await sp.GetRequiredService<ProcessWebhookHandler>().HandleAsync(webhookId, Ct); return 0; });
 
-        view = await db.RunAsync(sp => sp.GetRequiredService<BillQueries>().GetAsync(bill.Id, Ct));
+        view = await db.RunAsync(sp => sp.GetRequiredService<BillQueries>().GetAsync(bill.Id, staffId, Ct));
         view!.Participants[0].Status.ShouldBe("PAID");
         view.Participants[0].ActiveQr.ShouldBeNull();
         view.PaidAmount.ShouldBe(333.34m);
@@ -173,12 +173,108 @@ public sealed class DatabaseIntegrationTests(DatabaseFixture db) : IClassFixture
             found.ShouldBe(1);
         }
 
-        view = await db.RunAsync(sp => sp.GetRequiredService<BillQueries>().GetAsync(bill.Id, Ct));
+        view = await db.RunAsync(sp => sp.GetRequiredService<BillQueries>().GetAsync(bill.Id, staffId, Ct));
         view!.Status.ShouldBe("SETTLED");
         view.PendingAmount.ShouldBe(0m);
 
         var ex = await Should.ThrowAsync<DomainException>(() => db.RunAsync(async sp => { await sp.GetRequiredService<BillCommands>().CancelAsync(bill.Id, staffId, null, Ct); return 0; }));
         ex.Code.ShouldBe(DomainErrors.BillNotOpen);
+    }
+
+    [Fact]
+    public async Task Each_user_only_sees_and_operates_their_own_bills()
+    {
+        Assert.SkipUnless(db.IsAvailable, "Set MICHIPEY_TEST_DB_* (bash /vagrant/scripts/test.sh) to run database tests.");
+        await db.RunAsync(async sp =>
+        {
+            await sp.GetRequiredService<BankAccountAdministration>().UpsertDefaultAsync("acc-" + Guid.NewGuid().ToString("N")[..12], "Caja", Ct);
+            return 0;
+        });
+        async Task<Guid> NewUserAsync(string name) => (await db.RunAsync(sp => sp.GetRequiredService<StaffAccounts>().RegisterAsync(
+            new RegisterStaffCommand(name, $"{name}-{Guid.NewGuid():N}@example.com", "una-contraseña-larga", true, null), Ct))).Id;
+        Task<BillView> NewBillAsync(Guid owner, string title) => db.RunAsync(sp => sp.GetRequiredService<BillCommands>().CreateAsync(
+            new CreateBillCommand(owner, title, 100m, "MXN", SplitMethod.Equal, [new(null, null), new(null, null)], null, null), Ct));
+
+        var ana = await NewUserAsync("ana");
+        var beto = await NewUserAsync("beto");
+        var older = await NewBillAsync(ana, "Mesa 1");
+        await Task.Delay(5, Ct);
+        var newer = await NewBillAsync(ana, "Mesa 2");
+        var cancelled = await NewBillAsync(ana, "Mesa 3");
+        await db.RunAsync(async sp => { await sp.GetRequiredService<BillCommands>().CancelAsync(cancelled.Id, ana, null, Ct); return 0; });
+        var betos = await NewBillAsync(beto, "Mesa de Beto");
+
+        // List: only the user's OPEN bills, newest first, with amounts and counts
+        var list = await db.RunAsync(sp => sp.GetRequiredService<BillQueries>().ListOpenAsync(ana, Ct));
+        list.Select(b => b.Id).ShouldBe([newer.Id, older.Id]);
+        list[0].ShouldBe(new BillSummary(newer.Id, "Mesa 2", "OPEN", "MXN", 100m, 0m, 100m, "EQUAL", 2, 0, list[0].CreatedAt));
+        (await db.RunAsync(sp => sp.GetRequiredService<BillQueries>().ListOpenAsync(beto, Ct))).Select(b => b.Id).ShouldBe([betos.Id]);
+
+        // Beto cannot read, charge or cancel Ana's bill: it answers as if it did not exist
+        (await db.RunAsync(sp => sp.GetRequiredService<BillQueries>().GetAsync(older.Id, beto, Ct))).ShouldBeNull();
+        (await db.RunAsync(sp => sp.GetRequiredService<BillQueries>().GetAsync(older.Id, ana, Ct))).ShouldNotBeNull();
+        (await Should.ThrowAsync<NotFoundException>(() => db.RunAsync(sp => sp.GetRequiredService<IssueQrHandler>().HandleAsync(
+            new IssueQrCommand(beto, older.Id, older.Participants[0].Id, null), Ct)))).Code.ShouldBe("BILL_NOT_FOUND");
+        (await Should.ThrowAsync<NotFoundException>(() => db.RunAsync(async sp =>
+        {
+            await sp.GetRequiredService<BillCommands>().CancelAsync(older.Id, beto, null, Ct);
+            return 0;
+        }))).Code.ShouldBe("BILL_NOT_FOUND");
+        (await db.RunAsync(sp => sp.GetRequiredService<BillQueries>().GetAsync(older.Id, ana, Ct)))!.Status.ShouldBe("OPEN");
+    }
+
+    [Fact]
+    public async Task Register_profile_and_email_change_against_the_real_schema()
+    {
+        Assert.SkipUnless(db.IsAvailable, "Set MICHIPEY_TEST_DB_* (bash /vagrant/scripts/test.sh) to run database tests.");
+        const string password = "una-contraseña-larga";
+        var tag = Guid.NewGuid().ToString("N")[..10];
+        var email = $"Caja-{tag}@Example.com";
+
+        // Register: e-mail stored normalised and encrypted, consent with hashed IP, then login works
+        var profile = await db.RunAsync(sp => sp.GetRequiredService<StaffAccounts>().RegisterAsync(
+            new RegisterStaffCommand("Cocina Patito", email, password, true, "203.0.113.9"), Ct));
+        profile.Email.ShouldBe(email.ToLowerInvariant());
+        (await CountAsync("SELECT count(*) FROM michipey.privacy_consent WHERE staff_user_id = @p::uuid AND ip_hash IS NOT NULL", profile.Id.ToString())).ShouldBe(1);
+        (await CountAsync("SELECT count(*) FROM michipey.staff_user WHERE position(convert_to(@p, 'UTF8') in email_encrypted) > 0", profile.Email))
+            .ShouldBe(0, "the address is not stored in clear");
+        var session = await db.RunAsync(sp => sp.GetRequiredService<AuthService>().LoginAsync(email, password, null, Ct));
+        session.ShouldNotBeNull();
+
+        var duplicate = await Should.ThrowAsync<DomainException>(() => db.RunAsync(sp => sp.GetRequiredService<StaffAccounts>().RegisterAsync(
+            new RegisterStaffCommand("Otra", email.ToUpperInvariant(), password, true, null), Ct)));
+        duplicate.Code.ShouldBe(DomainErrors.EmailAlreadyInUse);
+
+        // The unique index that backs EMAIL_ALREADY_IN_USE has the name ApiErrorHandler expects
+        (await CountAsync("SELECT count(*) FROM pg_constraint WHERE conname = @p", "staff_user_email_hash_key")).ShouldBe(1);
+
+        // A second device, then change the e-mail from the first one: only the first session survives
+        var other = await db.RunAsync(sp => sp.GetRequiredService<AuthService>().LoginAsync(email, password, null, Ct));
+        var current = await db.RunAsync(async sp =>
+            (await sp.GetRequiredService<IStaffUserRepository>().FindByEmailAsyncInTransaction(sp, email)).Id);
+        current.ShouldBe(profile.Id);
+        var sessionId = await SessionIdOfAsync(session.RefreshToken);
+        var newEmail = $"hola-{tag}@example.com";
+        var updated = await db.RunAsync(sp => sp.GetRequiredService<StaffAccounts>().UpdateProfileAsync(
+            new UpdateProfileCommand(profile.Id, sessionId, "Cocina Patito CDMX", newEmail, password, null), Ct));
+        updated!.Email.ShouldBe(newEmail);
+        updated.DisplayName.ShouldBe("Cocina Patito CDMX");
+
+        (await db.RunAsync(sp => sp.GetRequiredService<StaffAccounts>().GetProfileAsync(profile.Id, Ct))).ShouldBe(updated);
+        (await db.RunAsync(sp => sp.GetRequiredService<AuthService>().LoginAsync(email, password, null, Ct))).ShouldBeNull("the old e-mail no longer logs in");
+        (await db.RunAsync(sp => sp.GetRequiredService<AuthService>().LoginAsync(newEmail, password, null, Ct))).ShouldNotBeNull();
+        (await db.RunAsync(sp => sp.GetRequiredService<AuthService>().RefreshAsync(session.RefreshToken, null, Ct))).ShouldNotBeNull("this session stays");
+        (await db.RunAsync(sp => sp.GetRequiredService<AuthService>().RefreshAsync(other!.RefreshToken, null, Ct))).ShouldBeNull("the other device was closed");
+    }
+
+    private async Task<Guid> SessionIdOfAsync(string refreshToken)
+    {
+        var hash = await db.RunAsync(sp => Task.FromResult(sp.GetRequiredService<IRefreshTokenFactory>().Hash(refreshToken)));
+        await using var connection = new NpgsqlConnection(db.Database!.ToConnectionString("michipey-tests"));
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand("SELECT id FROM michipey.refresh_token WHERE token_hash = @h", connection);
+        command.Parameters.AddWithValue("h", hash);
+        return (Guid)(await command.ExecuteScalarAsync(Ct))!;
     }
 
     [Fact]

@@ -35,6 +35,7 @@ public static class DependencyInjection
         services.AddScoped<QrMaintenanceJob>();
         services.AddScoped<AuthService>();
         services.AddScoped<StaffAdministration>();
+        services.AddScoped<StaffAccounts>();
         return services;
     }
 }

@@ -66,7 +66,7 @@ public static class JwtKeys
 /// <summary>Issues ES256 access tokens. Scoped: created per request, like every login/logout service.</summary>
 internal sealed class JwtAccessTokenIssuer(IOptions<JwtOptions> jwtOptions, AuthOptions authOptions) : IAccessTokenIssuer
 {
-    public AccessToken Issue(StaffUser user, DateTimeOffset now)
+    public AccessToken Issue(StaffUser user, Guid sessionId, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(user);
         var options = jwtOptions.Value;
@@ -82,6 +82,7 @@ internal sealed class JwtAccessTokenIssuer(IOptions<JwtOptions> jwtOptions, Auth
             [
                 new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
                 new Claim(JwtRegisteredClaimNames.Name, user.DisplayName),
+                new Claim(JwtRegisteredClaimNames.Sid, sessionId.ToString()),
                 new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N")),
             ]),
             SigningCredentials = new SigningCredentials(JwtKeys.LoadSigningKey(options), SecurityAlgorithms.EcdsaSha256),

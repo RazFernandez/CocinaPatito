@@ -110,12 +110,14 @@ public sealed class JwtTests
     {
         var options = TestKeys.Jwt();
         var user = new StaffUser(Guid.CreateVersion7(), "Caja 1", "hash", true);
-        var token = new JwtAccessTokenIssuer(Options.Create(options), new AuthOptions()).Issue(user, DateTimeOffset.UtcNow);
+        var session = Guid.CreateVersion7();
+        var token = new JwtAccessTokenIssuer(Options.Create(options), new AuthOptions()).Issue(user, session, DateTimeOffset.UtcNow);
 
         var result = await new JsonWebTokenHandler().ValidateTokenAsync(token.Token, JwtKeys.ValidationParameters(options));
 
         result.IsValid.ShouldBeTrue();
         result.Claims[JwtRegisteredClaimNames.Sub].ShouldBe(user.Id.ToString());
+        result.Claims[JwtRegisteredClaimNames.Sid].ShouldBe(session.ToString());
         ((JsonWebToken)result.SecurityToken).Alg.ShouldBe("ES256");
     }
 
@@ -123,7 +125,7 @@ public sealed class JwtTests
     public async Task Token_signed_with_another_key_is_rejected()
     {
         var token = new JwtAccessTokenIssuer(Options.Create(TestKeys.Jwt()), new AuthOptions())
-            .Issue(new StaffUser(Guid.NewGuid(), "x", "h", true), DateTimeOffset.UtcNow);
+            .Issue(new StaffUser(Guid.NewGuid(), "x", "h", true), Guid.NewGuid(), DateTimeOffset.UtcNow);
 
         (await new JsonWebTokenHandler().ValidateTokenAsync(token.Token, JwtKeys.ValidationParameters(TestKeys.Jwt()))).IsValid.ShouldBeFalse();
     }

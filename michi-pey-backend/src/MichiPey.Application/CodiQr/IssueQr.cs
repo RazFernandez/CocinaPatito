@@ -61,13 +61,22 @@ public sealed class IssueQrHandler(
     /// <summary>Issues the QR.</summary>
     /// <param name="command">Who and for whom.</param>
     /// <param name="cancellationToken">Cancellation.</param>
-    /// <exception cref="NotFoundException">Bill or participant not found.</exception>
+    /// <exception cref="NotFoundException">
+    /// <c>BILL_NOT_FOUND</c> (it does not exist or another user created it) or <c>PARTICIPANT_NOT_FOUND</c>.
+    /// </exception>
     /// <exception cref="DomainException">Bill not open or participant already paid.</exception>
     /// <exception cref="PeyException">Pey rejected the request or is unavailable.</exception>
     public async Task<IssueQrResult> HandleAsync(IssueQrCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
         await uow.BeginAsync(cancellationToken);
+
+        // Each staff user only charges their own bills. The creator never changes, so this goes before the locks.
+        if (!await bills.IsCreatedByAsync(command.BillId, command.StaffUserId, cancellationToken))
+        {
+            await uow.RollbackAsync(cancellationToken);
+            throw new NotFoundException("BILL_NOT_FOUND", "The bill does not exist.");
+        }
 
         if (!await bills.LockParticipantAsync(command.BillId, command.ParticipantId, cancellationToken))
         {

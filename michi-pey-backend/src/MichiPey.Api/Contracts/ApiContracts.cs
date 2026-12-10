@@ -21,10 +21,31 @@ public sealed record LoginRequest(string Email, string Password);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RefreshRequest(string RefreshToken);
 
-/// <summary>Current user, from <c>GET /api/auth/me</c>.</summary>
+/// <summary>Body of <c>POST /api/auth/register</c>. The privacy notice version is assigned by the backend.</summary>
+/// <param name="DisplayName">Name shown in the app, 1 to 80 characters.</param>
+/// <param name="Email">E-mail address; it becomes the login.</param>
+/// <param name="Password">Password, 12 to 128 characters.</param>
+/// <param name="AcceptedTerms">Must be <c>true</c>.</param>
+/// <example>
+/// <code>
+/// { "displayName": "Cocina Patito", "email": "caja@cocinapatito.mx", "password": "una-contraseña-larga", "acceptedTerms": true }
+/// </code>
+/// </example>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record RegisterRequest(string DisplayName, string Email, string Password, bool AcceptedTerms);
+
+/// <summary>Body of <c>PATCH /api/auth/me</c>: send at least one of the two fields.</summary>
+/// <param name="DisplayName">New name, or omit it.</param>
+/// <param name="Email">New e-mail address, or omit it.</param>
+/// <param name="CurrentPassword">Required when <paramref name="Email"/> changes.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record UpdateProfileRequest(string? DisplayName = null, string? Email = null, string? CurrentPassword = null);
+
+/// <summary>Current user, from <c>GET /api/auth/me</c>, <c>PATCH /api/auth/me</c> and <c>POST /api/auth/register</c>.</summary>
 /// <param name="Id">User identifier.</param>
 /// <param name="DisplayName">Display name.</param>
-public sealed record MeResponse(Guid Id, string DisplayName);
+/// <param name="Email">E-mail address.</param>
+public sealed record MeResponse(Guid Id, string DisplayName, string Email);
 
 /// <summary>One participant of <see cref="CreateBillRequest"/>.</summary>
 /// <param name="Label">Optional nickname (D14); empty becomes "Persona N".</param>
@@ -65,8 +86,12 @@ public sealed record BillStreamMessage(string Change, BillView? Bill);
 [JsonSerializable(typeof(RefreshRequest))]
 [JsonSerializable(typeof(SessionTokens))]
 [JsonSerializable(typeof(MeResponse))]
+[JsonSerializable(typeof(RegisterRequest))]
+[JsonSerializable(typeof(UpdateProfileRequest))]
 [JsonSerializable(typeof(CreateBillRequest))]
 [JsonSerializable(typeof(BillView))]
+[JsonSerializable(typeof(BillSummary))]
+[JsonSerializable(typeof(IReadOnlyList<BillSummary>))]
 [JsonSerializable(typeof(QrView))]
 [JsonSerializable(typeof(BankAccount))]
 [JsonSerializable(typeof(IReadOnlyList<BankAccount>))]
