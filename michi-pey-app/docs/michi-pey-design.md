@@ -12,7 +12,7 @@
 
 * **Público objetivo:** Micronegocios, comercios locales y grupos de personas en la Ciudad de México.
 
-* **Flujo principal:** Cobros digitales sin comisión mediante **CoDi** (API de **Pey**), con prioridad en **notificaciones *push*** y respaldo mediante códigos QR dinámicos (vigencia de 20 minutos, destrucción al pagarse).
+* **Flujo principal:** Cobros digitales sin comisión mediante **CoDi** (API de **Pey**) con **códigos QR dinámicos**: uno por persona, vigencia de 20 minutos y destrucción al pagarse. Las notificaciones *push* de CoDi **no** están en esta versión (ver `01-decisiones-tecnicas-frontend.md`, §1). La app nunca habla con Pey: todo pasa por el backend, que avisa los pagos en vivo por SSE.
 
 * **Dirección estética:** Cálida, casera, artesanal y de barrio confiable. Inspirada en barro terracota, papel crema, café de olla y cerámica mexicana.
 
@@ -34,13 +34,16 @@
 
    * Ningún widget de UI debe contener `Color(0xFF...)`, nombres de fuentes en texto plano ni rutas `'assets/...'` escritas a mano. Todo debe consumirse desde `lib/constants/`.
 
-## 3. Flujo de Trabajo con Wireframes (`UI maquetación/`)
+## 3. Flujo de Trabajo con Wireframes (`docs/low-fidelity-wireframes/` y `docs/high-fidelity-wireframes/`)
 
-En el repositorio existirá una carpeta llamada **`UI maquetación/`** que contendrá **wireframes de bajo nivel** (*low-fidelity wireframes*): imágenes de pantallas sin colores ni decoración, únicamente el esqueleto (*backbone*) estructural.
+Los wireframes viven en dos carpetas dentro de `michi-pey-app/docs/`:
+
+* **`low-fidelity-wireframes/`**: wireframes de bajo nivel, sin colores ni decoración; únicamente el esqueleto (*backbone*) estructural.
+* **`high-fidelity-wireframes/`**: los 5 flujos (`01` a `05`) ya vestidos con la identidad de MichiPey. Son la referencia de qué pantallas existen y qué hace cada botón (la numeración `1.1`, `2.6`, etc. que usan los demás documentos sale de aquí).
 
 **Reglas para los agentes de IA al construir vistas:**
 
-1. **Respetar el esqueleto:** Antes de programar cualquier pantalla, inspeccionar el wireframe correspondiente dentro de `UI maquetación/`.
+1. **Respetar el esqueleto:** Antes de programar cualquier pantalla, inspeccionar el wireframe correspondiente en `low-fidelity-wireframes/` y su versión en `high-fidelity-wireframes/`.
 
 2. **Fidelidad estructural:** Mantener la jerarquía visual, el orden de los elementos, la distribución de acciones y los flujos definidos en el wireframe. **No inventar secciones, menús ni componentes innecesarios** que no estén en el esqueleto.
 
@@ -51,10 +54,10 @@ En el repositorio existirá una carpeta llamada **`UI maquetación/`** que conte
 El agente de IA **DEBE** respetar esta estructura de directorios y separar las configuraciones en **tres archivos independientes** dentro de `lib/constants/`:
 
 ```
-michipey-app/
-├── docs/    
-│   └── low-level-wireframes              # Wireframes de bajo nivel (esqueleto de vistas)
-│       └── {name of states flows}.png
+michi-pey-app/
+├── docs/
+│   ├── low-fidelity-wireframes/     # Wireframes de bajo nivel (esqueleto de vistas)
+│   └── high-fidelity-wireframes/    # Flujos 01 a 05 con la identidad visual
 ├── assets/
 │   └── svg/                         # Todos los archivos .svg (NUNCA inline en código Dart)
 │       └── michipey_logo.svg
@@ -70,12 +73,14 @@ michipey-app/
 
 ### Dependencias y declaración de assets en `pubspec.yaml`
 
+Este bloque muestra solo lo que exige el sistema de diseño. La lista completa de dependencias y sus versiones se decide en `01-decisiones-tecnicas-frontend.md` (DF1–DF12); si hay diferencia, manda ese documento.
+
 ```
 dependencies:
   flutter:
     sdk: flutter
-  google_fonts: ^6.2.1
-  flutter_svg: ^2.0.10
+  google_fonts: ^8.0.0      # DF2 en 01-decisiones-tecnicas-frontend.md
+  flutter_svg: ^2.3.0       # DF3 en 01-decisiones-tecnicas-frontend.md
 
 flutter:
   uses-material-design: true
@@ -90,11 +95,11 @@ flutter:
 
 | Rol | Nombre | HEX | Dart (`Color`) | Uso Principal | 
 | ----- | ----- | ----- | ----- | ----- | 
-| **Primario** | Barro Terracota | `#C85A32` | `Color(0xFFC85A32)` | Botones principales (CTA), enviar cobro *push*, íconos activos. | 
+| **Primario** | Barro Terracota | `#C85A32` | `Color(0xFFC85A32)` | Botones principales (CTA), generar cobro y QR, íconos activos. | 
 | **Secundario / Fondo** | Crema Horchata | `#FAF3E8` | `Color(0xFFFAF3E8)` | Fondo principal de pantallas (`scaffoldBackgroundColor` / `surface`). | 
 | **Terciario / Texto** | Cacao Tostado | `#3B2820` | `Color(0xFF3B2820)` | Tipografía principal, montos, títulos y trazos. | 
 | **Pendiente** | Miel Mostaza | `#E8A838` | `Color(0xFFE8A838)` | Estado "Pendiente de pago", contador del QR, avisos suaves. | 
-| **Éxito** | Verde Salvia | `#4A7C59` | `Color(0xFF4A7C59)` | Estado "Pagado" confirmado por webhook de Pey, cuentas liquidadas. | 
+| **Éxito** | Verde Salvia | `#4A7C59` | `Color(0xFF4A7C59)` | Estado "Pagado" confirmado por el backend (aviso SSE), cuentas liquidadas. | 
 | **Error** | Rojo Ladrillo | `#A63A2B` | `Color(0xFFA63A2B)` | QR expirado, pago fallido, errores de red o validación. | 
 
 ### Implementación base: `lib/constants/color_scheme.dart`
@@ -289,7 +294,7 @@ Se definen **4 fuentes complementarias** (disponibles en Google Fonts) con roles
 | ----- | ----- | ----- | ----- | 
 | **1. Títulos y Marca (Display)** | **Fredoka** | `w500`, `w600` | Nombre "MichiPey", títulos principales (`display*`, `headlineLarge`). | 
 | **2. Subtítulos y UI** | **Plus Jakarta Sans** | `w600`, `w700` | Subtítulos (`title*`, `headlineMedium`), nombres de participantes, etiquetas de botones. | 
-| **3. Texto General** | **Nunito** | `w400`, `w500`, `w600` | Cuerpo de texto (`body*`), conceptos de cobro, mensajes *push*, ayudas. | 
+| **3. Texto General** | **Nunito** | `w400`, `w500`, `w600` | Cuerpo de texto (`body*`), conceptos de cobro, avisos en pantalla, ayudas. | 
 | **4. Montos y Temporizadores** | **JetBrains Mono** | `w500`, `w600` | Cantidades en `$ MXN`, cuenta regresiva del QR (`19:45`), folios CoDi. **Usar `FontFeature.tabularFigures()`**. | 
 
 ### Implementación base: `lib/constants/fonts.dart`
@@ -411,7 +416,6 @@ abstract final class MichiIcons {
   static const String logo = '$_basePath/michipey_logo.svg';
 
   // Agregar aquí futuros íconos SVG conforme se diseñen en assets/svg/
-  // static const String pushNotify = '$_basePath/ic_push_notify.svg';
   // static const String qrCode = '$_basePath/ic_qr_code.svg';
 }
 
@@ -463,7 +467,7 @@ class MichiPeyApp extends StatelessWidget {
       title: 'MichiPey',
       debugShowCheckedModeBanner: false,
       theme: MichiTheme.lightTheme, // Ya incluye colorScheme y MichiFonts.textTheme
-      home: const SizedBox.shrink(), // Reemplazar por pantalla inicial según UI maquetación/
+      home: const SizedBox.shrink(), // Reemplazar por la pantalla inicial según docs/high-fidelity-wireframes/
     );
   }
 }
@@ -472,11 +476,11 @@ class MichiPeyApp extends StatelessWidget {
 
 ## 9. Directrices UX/UI Específicas del Flujo de Pagos (Pey / CoDi)
 
-1. **Prioridad Push-First:** En las pantallas de cobro, la acción principal (`MichiColors.primary`) debe priorizar el envío de la **notificación *push*** CoDi. El QR se ofrece de forma inmediata y natural como alternativa en pantalla.
+1. **El QR es el cobro:** En las pantallas de cobro, la acción principal (`MichiColors.primary`) es **generar o mostrar el QR CoDi** de la persona. No hay envío por notificación *push* en esta versión.
 
 2. **Contenedor del QR CoDi:** El código QR debe renderizarse **siempre** sobre un contenedor con `MichiColors.qrSurfacePureWhite` (`#FFFFFF`), `padding` generoso (`16`–`24dp`) y bordes redondeados (`16`–`20dp`) para asegurar lectura instantánea por cualquier app bancaria en Android.
 
-3. **Actualización en vivo (Webhooks de Pey):**
+3. **Actualización en vivo (avisos SSE del backend):** Pey avisa al backend por webhook y el backend avisa a la app por SSE (`11-consumo-api-frontend.md` del backend, §7). Un pago **solo** se marca como pagado cuando lo confirma el backend:
 
    * **Pendiente:** Badge con `warningContainer` y texto `onWarningContainer` + temporizador con `MichiFonts.timer()`.
 

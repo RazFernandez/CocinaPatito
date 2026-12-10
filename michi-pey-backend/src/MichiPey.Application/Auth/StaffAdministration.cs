@@ -33,9 +33,11 @@ public sealed class StaffAdministration(IUnitOfWork uow, IStaffUserRepository us
             throw new ArgumentException("The e-mail address is not valid.", nameof(email));
         }
 
-        if (password.Length < MinPasswordLength)
+        if (!StaffRules.IsAcceptablePassword(password))
         {
-            throw new ArgumentException($"The password needs at least {MinPasswordLength} characters.", nameof(password));
+            throw new ArgumentException(
+                $"The password needs {StaffRules.MinPasswordLength} to {StaffRules.MaxPasswordLength} characters, without line breaks or tabs.",
+                nameof(password));
         }
 
         var name = TextRules.Require(string.IsNullOrWhiteSpace(displayName) ? email.Split('@')[0] : displayName, 100, "display name");

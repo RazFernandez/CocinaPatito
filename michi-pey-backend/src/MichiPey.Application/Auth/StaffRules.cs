@@ -54,15 +54,30 @@ public static class StaffRules
         return trimmed.ToLowerInvariant();
     }
 
-    /// <summary>Checks the password length policy.</summary>
+    /// <summary>
+    /// Password policy: 12 to 128 characters and no control characters (line breaks, tabs and the like, which on a
+    /// phone almost always come from a paste by mistake). Spaces, symbols and any letter are allowed; nothing is
+    /// trimmed and no character classes are required (NIST SP 800-63B).
+    /// </summary>
     /// <param name="password">Password.</param>
-    /// <exception cref="DomainException"><c>WEAK_PASSWORD</c>: shorter than 12 or longer than 128 characters.</exception>
+    /// <returns>True when the password follows the policy.</returns>
+    public static bool IsAcceptablePassword(string? password) =>
+        password is not null
+        && password.Length is >= MinPasswordLength and <= MaxPasswordLength
+        && !password.Any(char.IsControl);
+
+    /// <summary>Checks the password policy (<see cref="IsAcceptablePassword"/>).</summary>
+    /// <param name="password">Password.</param>
+    /// <exception cref="DomainException">
+    /// <c>WEAK_PASSWORD</c>: shorter than 12 or longer than 128 characters, or has a line break, tab or other control character.
+    /// </exception>
     public static void RequirePassword(string? password)
     {
-        if (password is null || password.Length < MinPasswordLength || password.Length > MaxPasswordLength)
+        if (!IsAcceptablePassword(password))
         {
             throw new DomainException(
-                DomainErrors.WeakPassword, $"The password needs {MinPasswordLength} to {MaxPasswordLength} characters.");
+                DomainErrors.WeakPassword,
+                $"The password needs {MinPasswordLength} to {MaxPasswordLength} characters, without line breaks or tabs.");
         }
     }
 }

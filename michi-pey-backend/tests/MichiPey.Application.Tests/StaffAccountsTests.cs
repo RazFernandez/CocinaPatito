@@ -51,6 +51,27 @@ public sealed class StaffRulesTests
         Should.Throw<DomainException>(() => StaffRules.RequirePassword(new string('x', 129))).Code.ShouldBe(DomainErrors.WeakPassword);
     }
 
+    [Theory]
+    [InlineData("una-contraseña\nlarga")]
+    [InlineData("una-contraseña-larga\n")]
+    [InlineData("una-contraseña-larga\r\n")]
+    [InlineData("una\tcontraseña-larga")]
+    [InlineData("una-contraseña-larga\0")]
+    public void Passwords_with_line_breaks_tabs_or_control_characters_are_rejected(string password)
+    {
+        Should.Throw<DomainException>(() => StaffRules.RequirePassword(password)).Code.ShouldBe(DomainErrors.WeakPassword);
+    }
+
+    [Theory]
+    [InlineData("  una frase con espacios  ")]
+    [InlineData("Ñandú!@#$%^&*()_+")]
+    [InlineData("contraseña 🐱 con emoji")]
+    public void Spaces_symbols_and_any_letter_are_allowed(string password)
+    {
+        StaffRules.RequirePassword(password);
+        StaffRules.IsAcceptablePassword(password).ShouldBeTrue();
+    }
+
     [Fact]
     public void Display_name_allows_80_characters()
     {

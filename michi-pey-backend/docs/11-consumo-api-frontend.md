@@ -132,7 +132,7 @@ Todos los errores llegan con `Content-Type: application/problem+json` y este for
 | 422 | `INVALID_SPLIT_INPUT` | `splitMethod` no es `EQUAL`/`CUSTOM`, o los montos no corresponden al método | Error de programación |
 | 422 | `INVALID_TEXT` | Título, etiqueta o nombre vacíos o demasiado largos | Validar el campo |
 | 422 | `INVALID_EMAIL` | Correo con formato no válido | Validar el campo |
-| 422 | `WEAK_PASSWORD` | Contraseña de menos de 12 o más de 128 caracteres | Validar el campo |
+| 422 | `WEAK_PASSWORD` | Contraseña de menos de 12 o más de 128 caracteres, o con saltos de línea o tabuladores | Validar el campo |
 | 422 | `TERMS_NOT_ACCEPTED` | Registro con `acceptedTerms` en `false` | Error de programación: no dejar enviar sin aceptar |
 | 422 | `INVALID_CURRENT_PASSWORD` | Cambio de correo sin la contraseña actual o con una incorrecta | "La contraseña actual no es correcta" |
 | 429 | `QR_REQUESTED_TOO_SOON` | Se pidió otro QR para la misma persona antes de 15 s | Esperar `retryAfterSeconds` (también en el encabezado `Retry-After`) |
@@ -155,7 +155,7 @@ Todos los errores llegan con `Content-Type: application/problem+json` y este for
 | `EQUAL` | Las personas **no** llevan `amount`. Los centavos que sobran se reparten de uno en uno empezando por la persona 1 (1000 entre 3 = 333.34, 333.33, 333.33) |
 | `displayName` | 1 a 80 caracteres (se recortan espacios al inicio y al final) |
 | `email` | Un solo correo, sin espacios, con dominio que tenga punto (`caja@negocio.mx`), máximo 254 caracteres. El backend lo guarda en minúsculas |
-| `password` | 12 a 128 caracteres. Sin otras reglas: frases largas son mejores que símbolos raros |
+| `password` | 12 a 128 caracteres, sin saltos de línea, tabuladores ni otros caracteres de control. Espacios, símbolos, acentos y emojis sí se aceptan y no se recortan. No se piden mayúsculas, números ni símbolos: frases largas son mejores que símbolos raros |
 
 ---
 
@@ -546,7 +546,7 @@ procesen el bloque.
 Regla simple: **cada aviso `bill` trae la cuenta completa y actual: reemplacen todo el estado con ella.** No intenten
 aplicar cambios parciales.
 
-Si la cuenta no existe, el flujo responde `200` y se cierra sin mandar nada.
+Si la cuenta no existe o la creó otro usuario, la petición responde `404` y el flujo no se abre (7.1).
 
 ### 7.3 Reconexión
 

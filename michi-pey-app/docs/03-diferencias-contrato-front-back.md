@@ -8,8 +8,10 @@
 **Para qué sirve:** revisar uno por uno los puntos en que el backend quedó distinto a la propuesta del documento 02,
 para decidir qué ajusta el frontend y qué, si acaso, se vuelve a discutir con el backend.
 
-> La fuente de verdad del contrato es la guía 11 del backend. Este documento solo señala dónde el documento 02 ya no
-> coincide con ella.
+> La fuente de verdad del contrato es la guía 11 del backend. Este documento registra en qué se apartó lo
+> implementado de la **propuesta original** del documento 02. El 10 de diciembre de 2026 los documentos 01, 02 y el
+> sistema de diseño se homologaron con lo implementado (sección 6), así que hoy ya coinciden; las diferencias D1–D10
+> se conservan para saber qué cambió y por qué.
 
 ---
 
@@ -20,7 +22,7 @@ para decidir qué ajusta el frontend y qué, si acaso, se vuelve a discutir con 
 3. [Diferencias en detalle](#3-diferencias-en-detalle)
 4. [Riesgo a decidir: límite de intentos por IP](#4-riesgo-a-decidir-límite-de-intentos-por-ip)
 5. [Pendiente de operación](#5-pendiente-de-operación)
-6. [Partes del documento 02 que quedaron desactualizadas](#6-partes-del-documento-02-que-quedaron-desactualizadas)
+6. [Homologación de los documentos del frontend](#6-homologación-de-los-documentos-del-frontend)
 7. [Lista de verificación para el frontend](#7-lista-de-verificación-para-el-frontend)
 
 ---
@@ -33,10 +35,10 @@ para decidir qué ajusta el frontend y qué, si acaso, se vuelve a discutir con 
 - Hay **1 riesgo** que conviene decidir entre ambos equipos (el límite de intentos se cuenta por IP).
 - Hay **1 paso de operación** en Railway (la cuenta bancaria predeterminada).
 
-| # | Tema | Documento 02 | Backend | ¿Cambia la app? | Pantalla |
+| # | Tema | Propuesta original (02) | Backend | ¿Cambia la app? | Pantalla |
 |---|---|---|---|---|---|
 | D1 | `termsVersion` en el registro | La app lo envía | No existe; si llega, `400` | **Sí** | `1.7` |
-| D2 | Longitud de contraseña | Mínimo 8 sugerido | 12 a 128 | **Sí** (ya corregido en el 02) | `1.5` |
+| D2 | Reglas de contraseña | Mínimo 8 sugerido | 12 a 128, sin saltos de línea ni tabuladores | **Sí** (ya corregido en el 02) | `1.5` |
 | D3 | Cambiar correo | Solo `email` | Pide también `currentPassword` | **Sí** | `5.4` |
 | D4 | Sesiones al cambiar correo | Pregunta abierta | Sigue la actual; se cierran las demás | **Sí** (mensaje) | `5.4` |
 | D5 | Campos faltantes en el cuerpo | `400` | `422` del campo | **Sí** (manejo de errores) | `1.3–1.7`, `5.3–5.4` |
@@ -50,7 +52,7 @@ para decidir qué ajusta el frontend y qué, si acaso, se vuelve a discutir con 
 
 ## 2. Endpoints: estado real
 
-| Método y ruta | Documento 02 | Backend hoy |
+| Método y ruta | Propuesta original (02) | Backend hoy |
 |---|---|---|
 | `POST /api/auth/register` | 🆕 Faltante | ✅ Hecho |
 | `GET /api/auth/me` con `email` | ⚠️ Ajuste | ✅ Hecho (el correo se lee de la base y se descifra) |
@@ -64,7 +66,7 @@ para decidir qué ajusta el frontend y qué, si acaso, se vuelve a discutir con 
 
 ### D1. El registro no acepta `termsVersion`
 
-**Documento 02 (4.1):** la app envía `"termsVersion": "2026-12-v1"`, "obligatorio (o default en backend)".
+**Propuesta original (documento 02, 4.1):** la app envía `"termsVersion": "2026-12-v1"`, "obligatorio (o default en backend)".
 
 **Backend:** el cuerpo acepta solo `displayName`, `email`, `password` y `acceptedTerms`. La versión del aviso de privacidad
 la pone el backend (hoy **`2026-11`**) y la guarda en `privacy_consent.notice_version`. Como el backend rechaza campos
@@ -91,24 +93,31 @@ Petición correcta:
 
 ---
 
-### D2. Contraseña de 12 a 128 caracteres
+### D2. Contraseña de 12 a 128 caracteres, sin saltos de línea ni tabuladores
 
-**Documento 02:** sugería mínimo 8. **Ya se corrigió** en el documento 02 (tabla de 4.1, error `WEAK_PASSWORD` y
-punto 2 de la sección 7).
+**Propuesta original (documento 02):** sugería mínimo 8.
 
 **Backend:**
-- Solo cuenta la longitud: de 12 a 128 caracteres.
+- De 12 a 128 caracteres.
+- **No acepta saltos de línea, tabuladores ni otros caracteres de control** (regla agregada el 10 de diciembre de
+  2026). En el teléfono casi siempre llegan al pegar la contraseña desde otra app.
+- Sí acepta espacios, símbolos, acentos y emojis.
 - No pide mayúsculas, números ni símbolos.
 - **No recorta espacios**: `"  abc..."` cuenta los espacios.
-- Fuera de rango: `422 WEAK_PASSWORD`.
+- Si no cumple: `422 WEAK_PASSWORD`.
 
-**Qué hace la app:** validar lo mismo en la pantalla `1.5` antes de enviar, y no recortar el texto de la contraseña.
+**Qué hace la app:**
+- Validar lo mismo en la pantalla `1.5` antes de enviar, y no recortar el texto de la contraseña.
+- Usar un campo de una sola línea (`TextField` con `maxLines: 1`, que es el valor por defecto con `obscureText`).
+- Si el usuario pega texto con salto de línea, mostrar "La contraseña no puede tener saltos de línea ni tabuladores"
+  en vez de quitarlos sin avisar: si la app los quita y el usuario guardó la contraseña con ellos en otro lado, no
+  podrá entrar.
 
 ---
 
 ### D3. Cambiar el correo pide la contraseña actual
 
-**Documento 02 (4.3):** el cambio de correo envía solo `{ "email": "..." }`.
+**Propuesta original (documento 02, 4.3):** el cambio de correo envía solo `{ "email": "..." }`.
 
 **Backend:** si el cuerpo trae `email`, también debe traer **`currentPassword`**:
 
@@ -135,7 +144,7 @@ bitácora (`audit_log`).
 
 ### D4. Al cambiar el correo se cierran las otras sesiones
 
-**Documento 02 (7, punto 4):** lo dejaba como pregunta y recomendaba no sacar al usuario.
+**Propuesta original (documento 02, 7, punto 4):** lo dejaba como pregunta y recomendaba no sacar al usuario.
 
 **Backend:**
 - La sesión del teléfono que hizo el cambio **sigue abierta**: su access token y su refresh token siguen sirviendo.
@@ -170,7 +179,7 @@ bitácora (`audit_log`).
 
 ### D6. Cada usuario solo ve y opera sus propias cuentas
 
-**Documento 02 (4.4):** proponía el listado para retomar un cobro "desde otro teléfono **del mismo negocio**".
+**Propuesta original (documento 02, 4.4):** proponía el listado para retomar un cobro "desde otro teléfono **del mismo negocio**".
 
 **Backend (decisión del 10 de diciembre de 2026):** cada usuario solo ve las cuentas que **él creó**. Con la cuenta de
 otro usuario, la API responde exactamente igual que si no existiera:
@@ -195,7 +204,7 @@ usuario nuevo vería y podría cancelar las cuentas de los demás.
 
 ### D7. El listado de cuentas abiertas ya existe, con formato fijo
 
-**Documento 02 (4.4):** opcional, sin formato de respuesta.
+**Propuesta original (documento 02, 4.4):** opcional, sin formato de respuesta.
 
 **Backend:** `GET /api/bills?status=OPEN` devuelve las cuentas **abiertas del usuario del token**, de la más nueva a la
 más vieja, **máximo 50**:
@@ -223,14 +232,13 @@ más vieja, **máximo 50**:
 - Es un resumen: no trae personas ni QR. Para eso, `GET /api/bills/{billId}`.
 
 **Qué hace la app:** al arrancar con sesión válida, llamar al listado; si hay cuentas, ofrecer "Retomar cobro", abrir
-la cuenta con su `id` y reconectar el SSE. Ya no hace falta guardar el último `billId` en el teléfono, aunque puede
-seguir sirviendo para abrir directo la última.
+la cuenta con su `id` y reconectar el SSE. Ya no hace falta guardar el último `billId` en el teléfono.
 
 ---
 
 ### D8. Un correo usado no se puede reutilizar, aunque el usuario esté desactivado
 
-**Documento 02 (4.1):** `409 EMAIL_ALREADY_IN_USE` si "ya existe un usuario **activo**" con ese correo.
+**Propuesta original (documento 02, 4.1):** `409 EMAIL_ALREADY_IN_USE` si "ya existe un usuario **activo**" con ese correo.
 
 **Backend:** el correo es único entre **todos** los usuarios, activos o no. Un correo de un usuario desactivado también
 da `409 EMAIL_ALREADY_IN_USE`, en el registro y al cambiar el correo.
@@ -283,7 +291,7 @@ límite del refresh del de login y registro. Es un cambio del backend; no se ha 
 
 ## 5. Pendiente de operación
 
-**Documento 02 (5, punto 2):** pide que en local y en Railway exista una cuenta bancaria activa marcada como
+**Propuesta original (documento 02, 5, punto 2):** pide que en local y en Railway exista una cuenta bancaria activa marcada como
 predeterminada (`isDefault: true`).
 
 **Backend:** se crea con el comando `seed-bank-account` descrito en `michi-pey-backend/docs/10-despliegue-railway.md`.
@@ -291,20 +299,17 @@ Si no existe, crear una cuenta sin `bankAccountId` falla. Hay que confirmar que 
 
 ---
 
-## 6. Partes del documento 02 que quedaron desactualizadas
+## 6. Homologación de los documentos del frontend
 
-| Sección del 02 | Qué dice | Qué debería decir |
-|---|---|---|
-| 1 y 3 (tablas) | Registro, `me` y `PATCH` como faltantes; listado opcional | Los cuatro hechos |
-| 4.1 (petición) | Incluye `termsVersion` | Quitarlo (D1) |
-| 4.1 (tabla de campos) | Fila `termsVersion` | Quitarla; la versión la pone el backend |
-| 4.1 (contraseña) | — | ✅ Ya corregido (D2) |
-| 4.1 (errores) | `409` solo con usuario activo | Con cualquier usuario (D8) |
-| 4.3 (petición y errores) | Sin `currentPassword` ni `422 INVALID_CURRENT_PASSWORD` | Agregarlos (D3) |
-| 4.4 | Opcional; "otro teléfono del mismo negocio" | Hecho; solo el mismo usuario (D6, D7) |
-| 5 | "Los 11 endpoints" | Son 14, y las cuentas son por usuario (D6) |
-| 6 (mapa) | Marcas de faltante | Quitarlas; agregar el listado en el arranque |
-| 7, puntos 1, 3 y 4 | Preguntas abiertas | Resueltos: registro abierto con cuentas por usuario; versión `2026-11` puesta por el backend; al cambiar correo se cierran las otras sesiones |
+El 10 de diciembre de 2026 se corrigieron los documentos de `michi-pey-app/docs/` para que no contradigan lo
+implementado ni entre sí:
+
+| Documento | Qué se corrigió |
+|---|---|
+| `02-requerimientos-api-backend.md` | Estado de los 4 endpoints (implementados); sin `termsVersion` (D1); contraseña (D2); `currentPassword` y `422 INVALID_CURRENT_PASSWORD` (D3); sesiones al cambiar correo (D4); `422` por campo faltante (D5); cuentas por usuario (D6); listado (D7); `409` con cualquier usuario (D8); reglas del correo (D9); `Location` (D10); mapa de pantallas; puntos 1–4 de la sección 7 marcados como resueltos |
+| `01-decisiones-tecnicas-frontend.md` | Tabla de alineación (registro y perfil ya existen; cuentas por usuario); 14 endpoints; modelos JSON nuevos; retomar cobro; rango D1–D32; el documento de arquitectura futuro pasa a llamarse `05-arquitectura-frontend.md` (el 02 ya existe); punto 8 de la sección 7 resuelto |
+| `michi-pey-design.md` | Sin notificaciones *push* (solo QR CoDi); el pago lo confirma el backend por SSE, no "el webhook"; carpetas reales de wireframes (`low-fidelity-wireframes/` y `high-fidelity-wireframes/`) y nombre real de la carpeta `michi-pey-app/`; versiones de `google_fonts` y `flutter_svg` alineadas con DF2 y DF3 |
+| `04-instrucciones-agente-frontend.md` | Ya no remite a partes desactualizadas |
 
 ---
 
@@ -313,7 +318,7 @@ Si no existe, crear una cuenta sin `bankAccountId` falla. Hay que confirmar que 
 | # | Qué revisar | Cómo probarlo |
 |---|---|---|
 | 1 | El registro no envía `termsVersion` | Registrar un usuario: `201` |
-| 2 | El formulario pide de 12 a 128 caracteres | Probar con 11: no deja enviar |
+| 2 | El formulario pide de 12 a 128 caracteres, sin saltos de línea ni tabuladores | Probar con 11 caracteres y pegando una contraseña con salto de línea: no deja enviar |
 | 3 | La pantalla `5.4` pide la contraseña actual | Cambiar el correo con contraseña incorrecta: mensaje en el campo |
 | 4 | Tras cambiar el correo, otro teléfono del mismo usuario vuelve a login | Abrir sesión en dos teléfonos, cambiar el correo en uno |
 | 5 | Un `422` por campo faltante se muestra junto al campo | Enviar el registro sin correo |
