@@ -1,0 +1,260 @@
+# Decisiones técnicas y selección de librerías del frontend (DF1–DF12)
+
+> **Propósito de este documento:** Reunir el análisis de dependencias y las decisiones técnicas que debemos cerrar **antes** de definir la arquitectura de carpetas y escribir código Flutter en `michi-pey-app`. Sigue el mismo enfoque de trazabilidad y sencillez que la documentación del backend (`michi-pey-backend/docs`).
+
+**Fecha:** 8 de diciembre de 2026  
+**Estado general:** En revisión (pendiente de aprobación final de las decisiones marcadas como **Pendiente**)  
+**Referencias base:**
+- Contrato de la API y flujos reales: `michi-pey-backend/docs/11-consumo-api-frontend.md`
+- Diseño y decisiones del backend (D1–D32): `michi-pey-backend/docs/diseno-backend-2026-11-28.pdf` y `08-entorno-local-y-webhooks.md`
+- Sistema de diseño visual: `michi-pey-app/docs/michi-pey-design.md`
+- Wireframes de alta fidelidad: `michi-pey-app/docs/high-fidelity-wireframes/`
+
+---
+
+## Contenido
+
+1. [Alcance real del frontend y alineación con el backend](#1-alcance-real-del-frontend-y-alineación-con-el-backend)
+2. [Resumen de decisiones (DF1–DF12)](#2-resumen-de-decisiones-df1df12)
+3. [Dependencias base ("sí o sí")](#3-dependencias-base-sí-o-sí)
+4. [Decisiones técnicas por elegir](#4-decisiones-técnicas-por-elegir)
+5. [Qué NO necesitamos instalar](#5-qué-no-necesitamos-instalar)
+6. [Seguridad y salud de dependencias (cadena de suministro)](#6-seguridad-y-salud-de-dependencias-cadena-de-suministro)
+7. [Decisiones por confirmar para pasar a arquitectura](#7-decisiones-por-confirmar-para-pasar-a-arquitectura)
+
+---
+
+## 1. Alcance real del frontend y alineación con el backend
+
+La app de **MichiPey** (Flutter, **Android primero**) es una herramienta interna para el personal de un negocio local (un negocio por instalación, según D10). Su alcance real es acotado y directo:
+
+1. **Sesión con el backend propio:** login con correo/contraseña (`POST /api/auth/login`), validación al arrancar (`GET /api/auth/me`), renovación automática de JWT cada 15 min con *refresh token* rotativo de un solo uso (`POST /api/auth/refresh`) y cierre de sesión (`POST /api/auth/logout`).
+2. **Creación y división de cuentas:** de 1 a 20 personas, reparto `EQUAL` (con aviso de centavos sobrantes) o `CUSTOM` (con gráfico de pastel proporcional y validaciones de mínimos por tamaño de grupo).
+3. **Cobro en vivo con QR CoDi:** solicitar el texto del QR al backend (`POST .../qr`), dibujarlo tal cual sobre fondo blanco puro (`#FFFFFF`), mostrar cuenta regresiva de 20 minutos, respetar la pausa de 15 segundos entre QRs de la misma persona (`nextQrAvailableAt` / `429`) y actualizar la pantalla automáticamente mediante **SSE** (`GET /api/bills/{billId}/events`) hasta liquidar o cancelar la cuenta.
+4. **Ayuda contextual (`?`) y Configuración básica:** pantallas informativas de reglas de cobro y perfil sencillo (nombre, correo y cierre de sesión).
+
+### Notas importantes de alineación con el backend actual
+
+Al cruzar los wireframes con la documentación vigente del backend (`11-consumo-api-frontend.md` y D1–D26), conviene tener presentes tres puntos desde ahora:
+
+| Punto | Qué tiene hoy el backend | Qué implica para el frontend |
+|---|---|---|
+| **Canal de cobro CoDi** | Solo **QR CoDi** (D15, D21). Las notificaciones *push* de CoDi quedaron fuera de esta versión. | No necesitamos integrar Firebase Cloud Messaging ni SDKs de notificaciones *push*. |
+| **Registro y edición de perfil** | Hoy existen `login`, `refresh`, `logout` y `GET /api/auth/me` (devuelve `id` y `displayName`). Aún no existen `POST /api/auth/register` ni `PATCH /api/auth/me`. | Las pantallas ya están diseñadas en los wireframes 01 y 05; al pasar a arquitectura definiremos si se agregan esos endpoints al backend o si esa parte queda preparada detrás de una interfaz. |
+| **Cuentas receptoras y cancelación** | Existen `GET /api/bank-accounts` (opcional, usa `isDefault: true` por defecto) y `POST /api/bills/{id}/cancel` (solo si nadie ha pagado). | No se requieren librerías extra; solo incluir ambos casos en los modelos JSON y en la pantalla de cuenta abierta. |
+
+---
+
+## 2. Resumen de decisiones (DF1–DF12)
+
+Criterios de selección acordados: **sencillez**, **buena documentación**, **mantenimiento activo** y **sin vulnerabilidades conocidas ni dependencias infladas**.
+
+| # | Área | Estado | Recomendación principal | Alternativas evaluadas |
+|---|---|---|---|---|
+| **DF1** | Almacenamiento seguro de tokens | **Base (sí o sí)** | `flutter_secure_storage` (`^11.x`) | Ninguna en texto plano (prohibido `shared_preferences` por contrato §5.1) |
+| **DF2** | Tipografías oficiales | **Base (sí o sí)** | `google_fonts` (`^8.x`) *(o fuentes locales en `assets/fonts/`)* | Fuentes locales empaquetadas (sin red) |
+| **DF3** | Íconos y logo SVG | **Base (sí o sí)** | `flutter_svg` (`^2.3.x`) | — |
+| **DF4** | Formateo de MXN y fechas | **Base (sí o sí)** | `intl` (`^0.20.x`, oficial Dart) | — |
+| **DF5** | Sistema de diseño UI | **Pendiente** | `forui` | `shadcn_ui` / `shadcn_flutter`, `moon_design` |
+| **DF6** | Cliente HTTP y avisos SSE | **Pendiente** | `http` (`^1.6.x`, oficial Dart) | `dio` (`^5.11.x`) |
+| **DF7** | Serialización JSON y modelos | **Pendiente** | `json_serializable` + `json_annotation` | Serialización manual (`dart:convert`), `freezed` |
+| **DF8** | Routing y guardia de sesión | **Pendiente** | `go_router` (`^18.x`, oficial Flutter) | `Navigator` nativo, `auto_route` |
+| **DF9** | Manejo de estado | **Pendiente** | `flutter_riverpod` (`^3.x`, sin codegen) | `provider` (`^6.x`), `flutter_bloc` (`^9.x`) |
+| **DF10** | Renderizado de QR CoDi | **Pendiente** | `pretty_qr_code` | `qr_flutter` / `qr_flutter_plus` |
+| **DF11** | Gráfico de pastel e íconos | **Pendiente** | `fl_chart` (`^1.3.x`) + `lucide_icons_flutter` | `CustomPainter` nativo (cero dependencias) |
+| **DF12** | Precisión monetaria en formularios | **Pendiente** | Enteros en centavos (`int`) nativos | Paquete `decimal` |
+
+---
+
+## 3. Dependencias base ("sí o sí")
+
+Estas cuatro librerías están prácticamente fijadas por el contrato del backend (`11-consumo-api-frontend.md`) y por la guía visual (`michi-pey-design.md`).
+
+### DF1 · Almacenamiento seguro de credenciales (`flutter_secure_storage`)
+- **Por qué es obligatoria:** La guía del backend (§5.1) exige guardar `accessToken` (15 min) y `refreshToken` (7 días) en el almacenamiento cifrado del sistema operativo (**Android Keystore** / Keychain en iOS), **nunca** en `SharedPreferences` en texto plano ni en logs, y **nunca** guardar la contraseña.
+- **Versión y nota de seguridad crítica (`^11.2.0`):** Google depreció `androidx.security:security-crypto` (`EncryptedSharedPreferences`) por problemas de corrupción de llaves y bloqueos en el hilo principal. A partir de la v10/v11, `flutter_secure_storage` eliminó la opción obsoleta `encryptedSharedPreferences: true` y utiliza cifrado nativo (**RSA-OAEP + AES-GCM** respaldado por Android Keystore). Arrancar directo en `^11.x` evita deuda técnica y riesgos de librerías deprecadas.
+
+### DF2 · Tipografías (`google_fonts`)
+- **Por qué es obligatoria:** `michi-pey-design.md` define 4 familias oficiales (`Fredoka`, `Plus Jakarta Sans`, `Nunito` y `JetBrains Mono` con `tabularFigures()`).
+- **Mantenimiento:** Paquete publicado oficialmente por el equipo de Material/Flutter (`material.io` en pub.dev).
+- **Nota práctica para comercios:** Si un teléfono abre la app por primera vez sin buena conexión, `google_fonts` puede descargarlas o cargarlas directo desde `assets/fonts/` (descargando los `.ttf` una vez en el repo). Esta segunda modalidad híbrida (mismo paquete `google_fonts` con archivos locales en `assets/`) garantiza carga instantánea y 100% offline.
+
+### DF3 · Recursos SVG (`flutter_svg`)
+- **Por qué es obligatoria:** `michi-pey-design.md` (§7) establece que el logo (`michipey_logo.svg`) y los gráficos vectoriales viven en `assets/svg/` y se renderizan con `flutter_svg`.
+- **Mantenimiento:** Paquete oficial mantenido por la comunidad principal de Flutter (`flutter.dev` / `dnfield`), estable en v2.3+.
+
+### DF4 · Formateo de montos MXN y fechas locales (`intl`)
+- **Por qué es obligatoria:** El backend entrega montos numéricos (`1000.00`, `0`) que deben mostrarse siempre con 2 decimales y separador de miles (`$1,000.00 MXN`), además de fechas en UTC ISO 8601 que deben convertirse a hora local únicamente al mostrarlas (§3).
+- **Mantenimiento:** Paquete oficial del equipo de Dart (`dart.dev`), sin dependencias riesgosas.
+
+---
+
+## 4. Decisiones técnicas por elegir
+
+### DF5 · Sistema de diseño UI *(Estado: Pendiente — en consideración)*
+
+**El problema:** Evitar la estética genérica de Material Design 3 y el "AI slop", pero sin construir cada botón, input, diálogo y hoja modal desde cero.
+
+| Opción | Dependencia de Material | Enfoque móvil táctil | Curva y documentación | Comentario para MichiPey |
+|---|---|---|---|---|
+| **`forui`** *(Base de los wireframes)* | Cero (construido sobre `widgets.dart`) | Excelente (variante `touch` nativa) | Muy clara y concisa | Encaja exacto con nuestra estética artesanal: bordes finos `1px`, cero sombras artificiales, `FHeader`, `FTileGroup`, `FDialog`, `FAlert`. |
+| **`shadcn_ui` / `shadcn_flutter`** | Cero | Buena (orientado también a web/desktop) | Muy completa | Catálogo muy grande; ligeramente más orientado a dashboards/escritorio que a flujos móviles rápidos. |
+| **`moon_design`** | Usa `ThemeExtension` | Muy buena (apps de consumo) | Buena, más extensa | Muy estructurado por tokens, pero con más capas de configuración inicial para una app pequeña. |
+
+> **Estado:** Se mantiene **pendiente** hasta tu confirmación final, manteniendo `forui` como opción de referencia usada en los wireframes de alta fidelidad.
+
+---
+
+### DF6 · Cliente HTTP y avisos en vivo (SSE)
+
+**El problema:** La app necesita hablar con dos tipos de endpoints del backend:
+1. **REST JSON** (`login`, `refresh`, `logout`, `me`, `bank-accounts`, `bills`, `qr`, `cancel`), donde cualquier `401` sin `code` debe renovar la sesión **una sola vez en paralelo** (*single-flight lock*, porque usar dos veces el mismo `refreshToken` provoca que el backend revoque toda la sesión por sospecha de robo, §5.3).
+2. **Server-Sent Events (`GET /api/bills/{billId}/events`)**, una conexión HTTP abierta que envía texto `event:` / `data:` línea por línea con encabezado `Authorization: Bearer <token>` (§7.1).
+
+| Opción | Oficial / Mantenimiento | Manejo de SSE en Android | Manejo del refresh `401` (single-flight) | Simplicidad |
+|---|---|---|---|---|
+| **`http` (`^1.6.x`)** | **Oficial (`dart.dev`)**, ligero y cero sorpresas | Excelente y directo con `client.send()` → `StreamedResponse` *(recomendado explícitamente en §7.1 del backend)* | Requiere escribir una clase pequeña (~40 líneas) que extienda `BaseClient` con un `Completer` para encolar peticiones durante el refresh | **Muy simple** y transparente |
+| **`dio` (`^5.11.x`)** | Muy maduro (`flutterchina` / comunidad activa) | Soportado con `ResponseType.stream` | Muy cómodo gracias a `QueuedInterceptor`, que serializa automáticamente los `401` concurrentes | Más pesado y con más abstracciones de las que necesitamos |
+
+**Recomendación:** **`http` (`^1.6.x`)**.
+- **Por qué:** Es oficial del equipo Dart, ya lo tienes en mente como dependencia base, es el cliente recomendado explícitamente en la guía del backend para leer SSE con `StreamedResponse`, y nuestra API tiene solo 11 endpoints. Un `AuthHttpClient` de ~40 líneas sobre `http.BaseClient` resuelve el *single-flight refresh* de forma 100% visible, fácil de probar y sin magia oculta.
+- **Cuándo elegir `dio`:** Solo si prefieres usar `QueuedInterceptor` ya hecho en lugar de escribir ese pequeño candado de refresh, o si planeas agregar interceptores de caché/cancelación avanzada más adelante.
+
+---
+
+### DF7 · Serialización JSON y modelos de datos
+
+**El problema:** Convertir de ida y vuelta los objetos JSON de la API (`AuthTokens`, `Bill`, `Participant`, `ActiveQr`, `BillEvent`, `BankAccount`, `ApiProblemError`) respetando dos reglas estrictas del backend (§3 y §4):
+- Nombres en `camelCase`.
+- **Campos desconocidos se rechazan con `400`** (no podemos mandar propiedades sobrantes en el cuerpo).
+
+| Opción | ¿Usa generación de código (`build_runner`)? | Riesgo de errores de tipeo en JSON | Simplicidad | Documentación y soporte |
+|---|---|---|---|---|
+| **`json_serializable` + `json_annotation`** | Sí (`dart run build_runner build`) | Muy bajo (genera `fromJson`/`toJson` tipados) | Alta (solo anotar `@JsonSerializable()`) | **Oficial (`dart.dev`)**, estándar de la industria |
+| **Manual con `dart:convert`** | **No** (cero `build_runner`, compilación instantánea) | Bajo-medio (se cubre fácil con pruebas unitarias de los 8 DTOs) | **Máxima** (cero dependencias externas) | Nativo de Dart |
+| **`freezed` + `json_serializable`** | Sí (más pesado en `build_runner`) | Muy bajo + agrega `copyWith`, igualdad y *unions* | Media (más sintaxis y fricción en actualizaciones mayores de Dart) | Muy buena (`rrousselGit`) |
+
+**Recomendación:** **`json_serializable` (`^6.15.x`) + `json_annotation` (`^4.12.x`)** (con `build_runner` solo en `dev_dependencies`).
+- **Por qué:** Esta es la librería estándar de Dart para construir modelos JSON ("la típica librería para JSON"). Es mantenida por el equipo oficial de Dart (`google.dev` / `dart.dev`), evita errores silenciosos al mapear los campos exactos del contrato y no añade nada innecesario en tiempo de ejecución.
+- **Alternativa ultra simple:** Como en todo el proyecto solo hay **8–10 modelos JSON pequeños**, si prefieres evitar por completo `build_runner`, escribir `factory ...fromJson` y `toJson()` a mano con `dart:convert` (y validarlos con tests unitarios contra los JSON reales de `11-consumo-api-frontend.md`) es una alternativa perfectamente válida y libre de generadores. Descartaríamos `freezed` de entrada para no añadir complejidad extra innecesaria.
+
+---
+
+### DF8 · Routing y navegación
+
+**El problema:** Controlar pantallas encadenadas (Login → Home → Comensales → Método → Total → División → QR → Cierre, más Configuración y Registro) y sobre todo **proteger rutas según la sesión**: si `GET /api/auth/me` falla al abrir la app, si el refresh token es revocado (`401 INVALID_REFRESH_TOKEN`) o si el usuario cierra sesión, la app debe limpiar la pila y mandar automáticamente a `/login` sin dejar pantallas atrás con el botón "Atrás" de Android.
+
+| Opción | Oficial / Mantenimiento | Guardia de sesión (`redirect`) | Curva de aprendizaje | Generación de código |
+|---|---|---|---|---|
+| **`go_router` (`^18.x`)** | **Oficial (`flutter.dev`)** | Nativo y reactivo (`redirect` + `refreshListenable`) | Baja; documentación oficial paso a paso | No requiere |
+| **`Navigator` nativo (1.0)** | Nativo de Flutter | Manual en cada transición y limpieza de pila | Muy baja para apps sin auth, pero incómoda al expulsar sesión desde cualquier pantalla | No requiere |
+| **`auto_route`** | Comunidad activa | Muy completo | Media-alta | Sí (`build_runner`) |
+
+**Recomendación:** **`go_router` (`^18.x`)**.
+- **Por qué:** Es mantenido oficialmente por el equipo de Flutter, no necesita generación de código, maneja de forma limpia el botón atrás de Android y su `redirect` centralizado resuelve exactamente el flujo de expiración de sesión y logout del backend en un solo lugar.
+
+---
+
+### DF9 · Manejo de estado (State Management)
+
+**El problema:** Necesitamos coordinar tres tipos de estado:
+1. **Sesión global:** usuario actual, tokens y estado autenticado/no autenticado (que además alimenta el `redirect` de `go_router`).
+2. **Borrador de nueva cuenta:** número de personas, método (`EQUAL`/`CUSTOM`), total y montos por persona antes de enviar `POST /api/bills`.
+3. **Cuenta activa en vivo (SSE):** el backend simplifica muchísimo esto (§7.2): *"cada aviso `bill` trae la cuenta completa y actual: reemplacen todo el estado con ella"*. Lo realmente importante es **abrir/cerrar la conexión SSE limpiamente** al entrar/salir de la pantalla o pasar a segundo plano, y el temporizador de 20 min + cooldown de 15 s.
+
+| Opción | Simplicidad | Manejo de flujos en vivo (SSE / `AsyncValue`) | Pruebas unitarias | Ecosistema y documentación |
+|---|---|---|---|---|
+| **`flutter_riverpod` (`^3.x`, sin generador)** | Alta (si se usa sin `riverpod_generator`) | **Sobresaliente**: `AsyncValue` (cargando/datos/error) y `.autoDispose` cierran automáticamente el SSE y los timers al salir de pantalla | Excelentes (permite inyectar mocks sin `BuildContext`) | Excelente, muy extendida |
+| **`provider` (`^6.x`)** | **Muy alta** (`ChangeNotifier` clásico de Flutter) | Buena, aunque hay que gestionar manualmente `dispose()`, `loading`/`error` y suscripciones de streams | Buenas | Oficialmente recomendada por Flutter para proyectos sencillos |
+| **`flutter_bloc` (`^9.x`)** | Media (más archivos: `Event`, `State`, `Bloc` o `Cubit`) | Muy sólida y predecible | Excelentes | Muy buena, ideal para equipos grandes |
+
+**Recomendación:** **`flutter_riverpod` (`^3.x`) en modo clásico (sin `riverpod_generator`)**.
+- **Por qué:** Te da el mejor equilibrio entre sencillez y seguridad en tiempo real. Cuando el usuario sale de la pantalla de cobro o se liquida la cuenta, `autoDispose` libera el stream SSE y el temporizador del QR automáticamente sin fugas de memoria; además facilita inyectar el cliente HTTP y el almacenamiento seguro sin depender del árbol de widgets ni de `get_it`.
+- **Alternativa más sencilla si ya la conoces bien:** **`provider` (`^6.x`)** con `ChangeNotifier` (o **`Cubit`** de `flutter_bloc` sin eventos) también alcanza de sobra para el tamaño de MichiPey, con todavía menos conceptos nuevos.
+
+---
+
+### DF10 · Renderizado del código QR CoDi
+
+**El problema:** Dibujar exactamente la cadena `qrString` que entrega `POST .../qr` (puede ser larga, estándar CoDi de Banxico) sobre fondo `#FFFFFF` con margen generoso y excelente contraste para que cualquier app bancaria en Android la escanee al instante (§6.4 y `michi-pey-design.md` §9.2).
+
+| Opción | Mantenimiento actual (2026) | Base de generación | Riesgo de compatibilidad |
+|---|---|---|---|
+| **`pretty_qr_code`** | **Activo** y actualizado para Dart 3 / Flutter moderno | Paquete oficial `qr` | Muy bajo; soporta modo clásico cuadrado de alto contraste (recomendado para CoDi) y margen configurable |
+| **`qr_flutter`** *(mencionado como ejemplo en la guía backend)* | Mantenimiento lento/irregular del autor original | Paquete `qr` | Puede requerir forks comunitarios (`qr_flutter_plus`) en versiones nuevas de Flutter |
+
+**Recomendación:** **`pretty_qr_code`** (configurado en estilo **clásico cuadrado de alto contraste** `#000000` o `#3B2820` sobre `#FFFFFF`, con `errorCorrectLevel` adecuado para cadenas CoDi largas y sin adornos que dificulten el escaneo bancario).
+
+---
+
+### DF11 · Gráfico de pastel (Flujo Personalizado) e Íconos
+
+1. **Gráfico de pastel proporcional (Flujo 03):**
+   - **Opción A — `fl_chart` (`^1.3.x`):** La librería de gráficas más consolidada y mantenida de Flutter; ofrece `PieChart` con secciones interactivas al toque y animaciones suaves listas para usar.
+   - **Opción B — `CustomPainter` nativo de Flutter:** Como MichiPey solo dibuja **un único gráfico de dona/pastel sencillo** (de 2 a 20 rebanadas), implementarlo con `CustomPainter` en ~60 líneas evita agregar una librería grande y da control total sobre los trazos artesanales.
+   - **Recomendación:** **`fl_chart`** si quieres interactividad al tocar cada rebanada de inmediato; **`CustomPainter` nativo** si prefieres mantener el proyecto ultra ligero con una dependencia menos.
+
+2. **Íconos vectoriales de trazo fino:**
+   - Si eliges **`forui`** en DF5, ya incluye su set de íconos Lucide (`FIcons`) sin instalar nada adicional.
+   - Si eliges otra librería UI, **`lucide_icons_flutter`** mantiene exactamente la estética limpia de trazo fino usada en los wireframes.
+
+---
+
+### DF12 · Precisión monetaria en validaciones locales
+
+**El problema:** El backend calcula y valida todo en `decimal` / `numeric(14,2)` (D4) y la guía indica **no recalcular `paidAmount` ni `pendingAmount`** en la app (§3). Sin embargo, en la pantalla de creación de cuenta el usuario captura montos y la app debe validar *antes de enviar* (§4.2):
+- Que cada parte cumpla el mínimo (`$0.01`, `$10.00` o `$20.00`).
+- En `CUSTOM`, que la suma de las partes sea **exactamente igual** al `totalAmount`.
+- En `EQUAL`, previsualizar el reparto de centavos sobrantes desde la posición 1.
+
+Usar `double` en Dart puede provocar errores clásicos de punto flotante (`0.1 + 0.2 != 0.3`).
+
+| Opción | Dependencias extra | Precisión | Simplicidad |
+|---|---|---|---|
+| **Enteros en centavos (`int`)** | **Ninguna** | Exacta al centavo (`$100.02` = `10002`) | **Máxima** (aritmética entera estándar) |
+| **Paquete `decimal`** | 1 librería externa (`decimal` + `rational`) | Exacta a precisión arbitraria | Alta, pero sobrada si solo operamos en MXN con 2 decimales |
+
+**Recomendación:** **Enteros en centavos (`int`)** en un helper pequeño del dominio frontend (conversión solo al leer/enviar JSON). Cero dependencias externas, cero errores de redondeo.
+
+---
+
+## 5. Qué NO necesitamos instalar
+
+Mantener `pubspec.yaml` pequeño reduce vulnerabilidades (OWASP A03, igual que D27 en el backend) y acelera el desarrollo:
+
+| Paquete que descartamos | Por qué NO hace falta |
+|---|---|
+| `shared_preferences` | Prohibido para tokens (§5.1). Hoy no guardamos preferencias locales no sensibles (el nombre y correo viven en el backend). |
+| `firebase_core` / `firebase_messaging` | El backend actual opera 100% con QR CoDi + SSE, sin notificaciones *push*. |
+| SDKs o clientes de Pey | **Prohibido por D21:** la app nunca habla con Pey ni guarda su API key. |
+| Paquetes de terceros para SSE (`flutter_client_sse`, etc.) | Muchos están poco mantenidos o no soportan bien encabezados `Authorization` + reconexión personalizada. Leer el flujo de `http.StreamedResponse` línea por línea toma ~35 líneas limpias y totalmente controladas. |
+| `get_it` / `injectable` | Innecesario si usamos `flutter_riverpod` (o `provider`), que ya resuelven inyección de dependencias para este tamaño de app. |
+| `connectivity_plus` *(opcional)* | No es obligatorio de inicio: la estrategia de reconexión SSE con espera creciente (`1s, 2s, 5s, 10s, 30s`) + respaldo de `GET /api/bills/{id}` cada 3–5 s y `WidgetsBindingObserver` (nativo de Flutter para segundo plano) cubren toda la tabla §7.3 del backend. |
+
+---
+
+## 6. Seguridad y salud de dependencias (cadena de suministro)
+
+Siguiendo el mismo estándar de seguridad que el backend (sección 6 de `diseno-backend-2026-11-28.pdf`):
+
+1. **Prioridad a paquetes oficiales (`dart.dev` / `flutter.dev`):** `http`, `go_router`, `intl`, `json_serializable`, `google_fonts` y `flutter_svg` provienen de equipos oficiales o directamente ligados al núcleo de Flutter/Dart.
+2. **Sin vulnerabilidades conocidas activas:** Al 8 de diciembre de 2026 ninguno de los paquetes recomendados presenta CVEs activos conocidos en sus versiones estables indicadas. En particular, usar `flutter_secure_storage ^11.x` elimina por completo la dependencia deprecada `androidx.security:security-crypto`.
+3. **Versiones bloqueadas en `pubspec.lock`:** Una vez decididas las dependencias, `pubspec.lock` debe versionarse en git para que el proyecto compile exactamente las mismas versiones verificadas.
+4. **Cero secretos ni URLs fijas en código:** `API_BASE_URL` entra exclusivamente por `--dart-define` (§1 de la guía backend).
+5. **Tráfico HTTP sin cifrar aislado:** Solo permitido hacia `10.0.2.2` y únicamente en compilaciones *debug* mediante `network_security_config.xml` de Android (§2.2). Nunca en *release*.
+6. **Cero datos sensibles en logs:** Ni `accessToken`, ni `refreshToken`, ni contraseñas, ni `qrString` deben imprimirse con `debugPrint` en producción.
+
+---
+
+## 7. Decisiones por confirmar para pasar a arquitectura
+
+Para cerrar esta fase y diseñar el documento **`02-arquitectura-frontend.md`** (estructura de carpetas, capas, contratos de red y flujo de estado), solo confirma qué eliges en estos puntos:
+
+1. **DF5 · Librería de diseño UI** *(pendiente)*: `forui` vs. `shadcn_ui` vs. `moon_design`.
+2. **DF6 · HTTP + SSE**: ¿confirmamos **`http`** (oficial Dart) o prefieres **`dio`**?
+3. **DF7 · Modelos JSON**: ¿**`json_serializable`** o **manual con `dart:convert`** (sin `build_runner`)?
+4. **DF8 · Routing**: ¿confirmamos **`go_router`**?
+5. **DF9 · Manejo de estado**: ¿**`flutter_riverpod`** (sin generador), **`provider`** o **`flutter_bloc`**?
+6. **DF10 · QR CoDi**: ¿**`pretty_qr_code`** (mantenimiento activo) o **`qr_flutter`**?
+7. **DF11 · Gráfico de pastel**: ¿**`fl_chart`** o **`CustomPainter` nativo**?
+8. **Nota sobre Registro y Perfil:** ¿En el frontend inicial implementamos las pantallas de Registro y Edición de Perfil preparadas con un adaptador listo para cuando el backend agregue esos endpoints, o solo conectamos primero los endpoints ya existentes (`login`, `me`, `logout`, `bills`, `qr`, `events`)?
