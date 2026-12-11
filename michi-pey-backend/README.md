@@ -60,13 +60,17 @@ tests/                      xUnit v3 + Shouldly + NSubstitute + WireMock
 
 ## API
 
-Todas las rutas piden `Authorization: Bearer <accessToken>`, salvo login, refresh y el webhook.
+Todas las rutas piden `Authorization: Bearer <accessToken>`, salvo registro, login, refresh, health y el webhook.
+Cada usuario solo ve y opera las cuentas que él creó; las de otro responden `404`.
 
 | Método y ruta | Uso |
 |---|---|
-| `POST /api/auth/login` · `refresh` · `logout` · `GET /api/auth/me` | Sesión del personal (JWT ES256, refresh rotativo) |
+| `POST /api/auth/register` | Registro abierto del personal (sin tokens; después, login) |
+| `POST /api/auth/login` · `refresh` · `logout` | Sesión del personal (JWT ES256, refresh rotativo) |
+| `GET /api/auth/me` · `PATCH /api/auth/me` | Perfil propio: nombre y correo (cambiar el correo pide la contraseña actual) |
 | `GET /api/bank-accounts` | Cuentas receptoras |
 | `POST /api/bills` | Crear cuenta (`EQUAL` o `CUSTOM`, de 1 a 20 personas) |
+| `GET /api/bills?status=OPEN` | Cuentas abiertas del usuario, para retomar un cobro |
 | `GET /api/bills/{id}` | Estado, personas y QR activo |
 | `POST /api/bills/{id}/participants/{pid}/qr` | Emitir QR. Responde 429 con `Retry-After` si pasaron menos de 15 s. |
 | `POST /api/bills/{id}/cancel` | Cancelar (solo sin pagos) |

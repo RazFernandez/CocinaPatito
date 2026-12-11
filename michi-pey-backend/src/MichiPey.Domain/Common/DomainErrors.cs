@@ -44,4 +44,19 @@ public static class DomainErrors
 
     /// <summary>The Pey reference number is not one to seven digits.</summary>
     public const string InvalidNumRef = "INVALID_NUM_REF";
+
+    /// <summary>The e-mail address is not valid.</summary>
+    public const string InvalidEmail = "INVALID_EMAIL";
+
+    /// <summary>The password does not meet the length policy (12 to 128 characters).</summary>
+    public const string WeakPassword = "WEAK_PASSWORD";
+
+    /// <summary>The privacy notice and terms were not accepted.</summary>
+    public const string TermsNotAccepted = "TERMS_NOT_ACCEPTED";
+
+    /// <summary>Another staff user already has this e-mail address.</summary>
+    public const string EmailAlreadyInUse = "EMAIL_ALREADY_IN_USE";
+
+    /// <summary>The current password is missing or wrong (required to change the e-mail address).</summary>
+    public const string InvalidCurrentPassword = "INVALID_CURRENT_PASSWORD";
 }

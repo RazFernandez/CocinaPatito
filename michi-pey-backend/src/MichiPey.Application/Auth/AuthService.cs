@@ -137,9 +137,9 @@ public sealed class AuthService(
     private async Task<(SessionTokens Tokens, Guid RefreshTokenId)> CreateTokensAsync(StaffUser user, CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
-        var access = accessTokens.Issue(user, now);
         var (token, hash) = tokenFactory.Create();
         var record = new RefreshTokenRecord(IdGenerator.New(clock), user.Id, hash, now, now + options.RefreshTokenLifetime, null);
+        var access = accessTokens.Issue(user, record.Id, now);
         await refreshTokens.AddAsync(record, cancellationToken);
         return (new SessionTokens(access.Token, access.ExpiresAt, token, record.ExpiresAt, user.DisplayName), record.Id);
     }

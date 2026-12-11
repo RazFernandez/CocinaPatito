@@ -2,12 +2,13 @@
 
 > **Propósito de este documento:** Reunir el análisis de dependencias y las decisiones técnicas que debemos cerrar **antes** de definir la arquitectura de carpetas y escribir código Flutter en `michi-pey-app`. Sigue el mismo enfoque de trazabilidad y sencillez que la documentación del backend (`michi-pey-backend/docs`).
 
-**Fecha:** 8 de diciembre de 2026  
+**Fecha:** 8 de diciembre de 2026 (homologado con los documentos 02, 03 y 04 el 10 de diciembre de 2026)  
 **Estado general:** En revisión (pendiente de aprobación final de las decisiones marcadas como **Pendiente**)  
 **Referencias base:**
 - Contrato de la API y flujos reales: `michi-pey-backend/docs/11-consumo-api-frontend.md`
 - Diseño y decisiones del backend (D1–D32): `michi-pey-backend/docs/diseno-backend-2026-11-28.pdf` y `08-entorno-local-y-webhooks.md`
 - Sistema de diseño visual: `michi-pey-app/docs/michi-pey-design.md`
+- Diferencias entre lo pedido y lo implementado en el backend: `michi-pey-app/docs/03-diferencias-contrato-front-back.md`
 - Wireframes de alta fidelidad: `michi-pey-app/docs/high-fidelity-wireframes/`
 
 ---
@@ -26,21 +27,23 @@
 
 ## 1. Alcance real del frontend y alineación con el backend
 
-La app de **MichiPey** (Flutter, **Android primero**) es una herramienta interna para el personal de un negocio local (un negocio por instalación, según D10). Su alcance real es acotado y directo:
+La app de **MichiPey** (Flutter, **Android primero**) es una herramienta interna para el personal de un negocio local (un negocio por instalación, según D10). El registro es abierto y **cada usuario solo ve y opera las cuentas que él creó** (decisiones del 10 de diciembre de 2026). Su alcance real es acotado y directo:
 
-1. **Sesión con el backend propio:** login con correo/contraseña (`POST /api/auth/login`), validación al arrancar (`GET /api/auth/me`), renovación automática de JWT cada 15 min con *refresh token* rotativo de un solo uso (`POST /api/auth/refresh`) y cierre de sesión (`POST /api/auth/logout`).
+1. **Sesión con el backend propio:** registro (`POST /api/auth/register`), login con correo/contraseña (`POST /api/auth/login`), validación al arrancar (`GET /api/auth/me`), renovación automática de JWT cada 15 min con *refresh token* rotativo de un solo uso (`POST /api/auth/refresh`) y cierre de sesión (`POST /api/auth/logout`).
 2. **Creación y división de cuentas:** de 1 a 20 personas, reparto `EQUAL` (con aviso de centavos sobrantes) o `CUSTOM` (con gráfico de pastel proporcional y validaciones de mínimos por tamaño de grupo).
 3. **Cobro en vivo con QR CoDi:** solicitar el texto del QR al backend (`POST .../qr`), dibujarlo tal cual sobre fondo blanco puro (`#FFFFFF`), mostrar cuenta regresiva de 20 minutos, respetar la pausa de 15 segundos entre QRs de la misma persona (`nextQrAvailableAt` / `429`) y actualizar la pantalla automáticamente mediante **SSE** (`GET /api/bills/{billId}/events`) hasta liquidar o cancelar la cuenta.
-4. **Ayuda contextual (`?`) y Configuración básica:** pantallas informativas de reglas de cobro y perfil sencillo (nombre, correo y cierre de sesión).
+4. **Retomar cobros:** al arrancar, listar las cuentas abiertas del usuario (`GET /api/bills?status=OPEN`) para retomar un cobro si la app se cerró.
+5. **Ayuda contextual (`?`) y Configuración básica:** pantallas informativas de reglas de cobro y perfil sencillo: ver y editar nombre y correo (`GET` y `PATCH /api/auth/me`) y cierre de sesión.
 
 ### Notas importantes de alineación con el backend actual
 
-Al cruzar los wireframes con la documentación vigente del backend (`11-consumo-api-frontend.md` y D1–D26), conviene tener presentes tres puntos desde ahora:
+Al cruzar los wireframes con la documentación vigente del backend (`11-consumo-api-frontend.md` y D1–D32), conviene tener presentes estos puntos:
 
 | Punto | Qué tiene hoy el backend | Qué implica para el frontend |
 |---|---|---|
 | **Canal de cobro CoDi** | Solo **QR CoDi** (D15, D21). Las notificaciones *push* de CoDi quedaron fuera de esta versión. | No necesitamos integrar Firebase Cloud Messaging ni SDKs de notificaciones *push*. |
-| **Registro y edición de perfil** | Hoy existen `login`, `refresh`, `logout` y `GET /api/auth/me` (devuelve `id` y `displayName`). Aún no existen `POST /api/auth/register` ni `PATCH /api/auth/me`. | Las pantallas ya están diseñadas en los wireframes 01 y 05; al pasar a arquitectura definiremos si se agregan esos endpoints al backend o si esa parte queda preparada detrás de una interfaz. |
+| **Registro y edición de perfil** | Existen `POST /api/auth/register`, `GET /api/auth/me` (devuelve `id`, `displayName` y `email`) y `PATCH /api/auth/me` (cambiar el correo pide `currentPassword`). | Las pantallas de los wireframes 01 y 05 se conectan directo. Detalles y diferencias con lo que se pidió: documento 03 (D1–D5, D8–D10). |
+| **Cuentas por usuario** | Cada usuario solo ve sus cuentas; las de otro responden `404`. Existe `GET /api/bills?status=OPEN` para retomar cobros. | Retomar un cobro desde otro teléfono requiere el mismo usuario (documento 03, D6 y D7). |
 | **Cuentas receptoras y cancelación** | Existen `GET /api/bank-accounts` (opcional, usa `isDefault: true` por defecto) y `POST /api/bills/{id}/cancel` (solo si nadie ha pagado). | No se requieren librerías extra; solo incluir ambos casos en los modelos JSON y en la pantalla de cuenta abierta. |
 
 ---
@@ -108,7 +111,7 @@ Estas cuatro librerías están prácticamente fijadas por el contrato del backen
 ### DF6 · Cliente HTTP y avisos en vivo (SSE)
 
 **El problema:** La app necesita hablar con dos tipos de endpoints del backend:
-1. **REST JSON** (`login`, `refresh`, `logout`, `me`, `bank-accounts`, `bills`, `qr`, `cancel`), donde cualquier `401` sin `code` debe renovar la sesión **una sola vez en paralelo** (*single-flight lock*, porque usar dos veces el mismo `refreshToken` provoca que el backend revoque toda la sesión por sospecha de robo, §5.3).
+1. **REST JSON** (`register`, `login`, `refresh`, `logout`, `me` (lectura y edición), `bank-accounts`, `bills` (crear, consultar y listar abiertas), `qr`, `cancel`), donde cualquier `401` sin `code` debe renovar la sesión **una sola vez en paralelo** (*single-flight lock*, porque usar dos veces el mismo `refreshToken` provoca que el backend revoque toda la sesión por sospecha de robo, §5.3).
 2. **Server-Sent Events (`GET /api/bills/{billId}/events`)**, una conexión HTTP abierta que envía texto `event:` / `data:` línea por línea con encabezado `Authorization: Bearer <token>` (§7.1).
 
 | Opción | Oficial / Mantenimiento | Manejo de SSE en Android | Manejo del refresh `401` (single-flight) | Simplicidad |
@@ -117,32 +120,32 @@ Estas cuatro librerías están prácticamente fijadas por el contrato del backen
 | **`dio` (`^5.11.x`)** | Muy maduro (`flutterchina` / comunidad activa) | Soportado con `ResponseType.stream` | Muy cómodo gracias a `QueuedInterceptor`, que serializa automáticamente los `401` concurrentes | Más pesado y con más abstracciones de las que necesitamos |
 
 **Recomendación:** **`http` (`^1.6.x`)**.
-- **Por qué:** Es oficial del equipo Dart, ya lo tienes en mente como dependencia base, es el cliente recomendado explícitamente en la guía del backend para leer SSE con `StreamedResponse`, y nuestra API tiene solo 11 endpoints. Un `AuthHttpClient` de ~40 líneas sobre `http.BaseClient` resuelve el *single-flight refresh* de forma 100% visible, fácil de probar y sin magia oculta.
+- **Por qué:** Es oficial del equipo Dart, ya lo tienes en mente como dependencia base, es el cliente recomendado explícitamente en la guía del backend para leer SSE con `StreamedResponse`, y nuestra API tiene solo 14 endpoints (guía 11 del backend, §6). Un `AuthHttpClient` de ~40 líneas sobre `http.BaseClient` resuelve el *single-flight refresh* de forma 100% visible, fácil de probar y sin magia oculta.
 - **Cuándo elegir `dio`:** Solo si prefieres usar `QueuedInterceptor` ya hecho en lugar de escribir ese pequeño candado de refresh, o si planeas agregar interceptores de caché/cancelación avanzada más adelante.
 
 ---
 
 ### DF7 · Serialización JSON y modelos de datos
 
-**El problema:** Convertir de ida y vuelta los objetos JSON de la API (`AuthTokens`, `Bill`, `Participant`, `ActiveQr`, `BillEvent`, `BankAccount`, `ApiProblemError`) respetando dos reglas estrictas del backend (§3 y §4):
+**El problema:** Convertir de ida y vuelta los objetos JSON de la API (`AuthTokens`, `Profile`, `Bill`, `BillSummary`, `Participant`, `ActiveQr`, `BillEvent`, `BankAccount`, `ApiProblemError`, más los cuerpos de registro y edición de perfil) respetando dos reglas estrictas del backend (§3 y §4):
 - Nombres en `camelCase`.
 - **Campos desconocidos se rechazan con `400`** (no podemos mandar propiedades sobrantes en el cuerpo).
 
 | Opción | ¿Usa generación de código (`build_runner`)? | Riesgo de errores de tipeo en JSON | Simplicidad | Documentación y soporte |
 |---|---|---|---|---|
 | **`json_serializable` + `json_annotation`** | Sí (`dart run build_runner build`) | Muy bajo (genera `fromJson`/`toJson` tipados) | Alta (solo anotar `@JsonSerializable()`) | **Oficial (`dart.dev`)**, estándar de la industria |
-| **Manual con `dart:convert`** | **No** (cero `build_runner`, compilación instantánea) | Bajo-medio (se cubre fácil con pruebas unitarias de los 8 DTOs) | **Máxima** (cero dependencias externas) | Nativo de Dart |
+| **Manual con `dart:convert`** | **No** (cero `build_runner`, compilación instantánea) | Bajo-medio (se cubre fácil con pruebas unitarias de los ~11 DTOs) | **Máxima** (cero dependencias externas) | Nativo de Dart |
 | **`freezed` + `json_serializable`** | Sí (más pesado en `build_runner`) | Muy bajo + agrega `copyWith`, igualdad y *unions* | Media (más sintaxis y fricción en actualizaciones mayores de Dart) | Muy buena (`rrousselGit`) |
 
 **Recomendación:** **`json_serializable` (`^6.15.x`) + `json_annotation` (`^4.12.x`)** (con `build_runner` solo en `dev_dependencies`).
 - **Por qué:** Esta es la librería estándar de Dart para construir modelos JSON ("la típica librería para JSON"). Es mantenida por el equipo oficial de Dart (`google.dev` / `dart.dev`), evita errores silenciosos al mapear los campos exactos del contrato y no añade nada innecesario en tiempo de ejecución.
-- **Alternativa ultra simple:** Como en todo el proyecto solo hay **8–10 modelos JSON pequeños**, si prefieres evitar por completo `build_runner`, escribir `factory ...fromJson` y `toJson()` a mano con `dart:convert` (y validarlos con tests unitarios contra los JSON reales de `11-consumo-api-frontend.md`) es una alternativa perfectamente válida y libre de generadores. Descartaríamos `freezed` de entrada para no añadir complejidad extra innecesaria.
+- **Alternativa ultra simple:** Como en todo el proyecto solo hay **unos 11 modelos JSON pequeños**, si prefieres evitar por completo `build_runner`, escribir `factory ...fromJson` y `toJson()` a mano con `dart:convert` (y validarlos con tests unitarios contra los JSON reales de `11-consumo-api-frontend.md`) es una alternativa perfectamente válida y libre de generadores. Descartaríamos `freezed` de entrada para no añadir complejidad extra innecesaria.
 
 ---
 
 ### DF8 · Routing y navegación
 
-**El problema:** Controlar pantallas encadenadas (Login → Home → Comensales → Método → Total → División → QR → Cierre, más Configuración y Registro) y sobre todo **proteger rutas según la sesión**: si `GET /api/auth/me` falla al abrir la app, si el refresh token es revocado (`401 INVALID_REFRESH_TOKEN`) o si el usuario cierra sesión, la app debe limpiar la pila y mandar automáticamente a `/login` sin dejar pantallas atrás con el botón "Atrás" de Android.
+**El problema:** Controlar pantallas encadenadas (Login → Home → Comensales → Método → Total → División → QR → Cierre, más Registro, Configuración y Retomar cobro) y sobre todo **proteger rutas según la sesión**: si `GET /api/auth/me` falla al abrir la app, si el refresh token es revocado (`401 INVALID_REFRESH_TOKEN`) o si el usuario cierra sesión, la app debe limpiar la pila y mandar automáticamente a `/login` sin dejar pantallas atrás con el botón "Atrás" de Android.
 
 | Opción | Oficial / Mantenimiento | Guardia de sesión (`redirect`) | Curva de aprendizaje | Generación de código |
 |---|---|---|---|---|
@@ -224,7 +227,7 @@ Mantener `pubspec.yaml` pequeño reduce vulnerabilidades (OWASP A03, igual que D
 
 | Paquete que descartamos | Por qué NO hace falta |
 |---|---|
-| `shared_preferences` | Prohibido para tokens (§5.1). Hoy no guardamos preferencias locales no sensibles (el nombre y correo viven en el backend). |
+| `shared_preferences` | Prohibido para tokens (§5.1). Hoy no guardamos preferencias locales no sensibles: el nombre y correo viven en el backend, y las cuentas abiertas se recuperan con `GET /api/bills?status=OPEN` (no hace falta guardar el último `billId` en el teléfono). |
 | `firebase_core` / `firebase_messaging` | El backend actual opera 100% con QR CoDi + SSE, sin notificaciones *push*. |
 | SDKs o clientes de Pey | **Prohibido por D21:** la app nunca habla con Pey ni guarda su API key. |
 | Paquetes de terceros para SSE (`flutter_client_sse`, etc.) | Muchos están poco mantenidos o no soportan bien encabezados `Authorization` + reconexión personalizada. Leer el flujo de `http.StreamedResponse` línea por línea toma ~35 líneas limpias y totalmente controladas. |
@@ -248,7 +251,7 @@ Siguiendo el mismo estándar de seguridad que el backend (sección 6 de `diseno-
 
 ## 7. Decisiones por confirmar para pasar a arquitectura
 
-Para cerrar esta fase y diseñar el documento **`02-arquitectura-frontend.md`** (estructura de carpetas, capas, contratos de red y flujo de estado), solo confirma qué eliges en estos puntos:
+Para cerrar esta fase y diseñar el documento **`05-arquitectura-frontend.md`** (el número 02 ya lo ocupa `02-requerimientos-api-backend.md`; estructura de carpetas, capas, contratos de red y flujo de estado), solo confirma qué eliges en estos puntos:
 
 1. **DF5 · Librería de diseño UI** *(pendiente)*: `forui` vs. `shadcn_ui` vs. `moon_design`.
 2. **DF6 · HTTP + SSE**: ¿confirmamos **`http`** (oficial Dart) o prefieres **`dio`**?
@@ -257,4 +260,4 @@ Para cerrar esta fase y diseñar el documento **`02-arquitectura-frontend.md`** 
 5. **DF9 · Manejo de estado**: ¿**`flutter_riverpod`** (sin generador), **`provider`** o **`flutter_bloc`**?
 6. **DF10 · QR CoDi**: ¿**`pretty_qr_code`** (mantenimiento activo) o **`qr_flutter`**?
 7. **DF11 · Gráfico de pastel**: ¿**`fl_chart`** o **`CustomPainter` nativo**?
-8. **Nota sobre Registro y Perfil:** ¿En el frontend inicial implementamos las pantallas de Registro y Edición de Perfil preparadas con un adaptador listo para cuando el backend agregue esos endpoints, o solo conectamos primero los endpoints ya existentes (`login`, `me`, `logout`, `bills`, `qr`, `events`)?
+8. **Nota sobre Registro y Perfil:** ✅ **Resuelto (10 de diciembre de 2026):** el backend ya tiene `register`, `GET /api/auth/me` con correo y `PATCH /api/auth/me`; las pantallas se conectan directo, sin adaptador provisional.

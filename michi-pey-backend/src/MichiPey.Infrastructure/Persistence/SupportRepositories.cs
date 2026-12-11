@@ -158,8 +158,23 @@ internal sealed class StaffUserRepository(DbSession db, FieldEncryptor encryptor
         """;
 
     private const string InsertConsent = """
-        INSERT INTO michipey.privacy_consent (id, staff_user_id, notice_version, accepted_at)
-        VALUES (@Id, @StaffUserId, @NoticeVersion, @AcceptedAt)
+        INSERT INTO michipey.privacy_consent (id, staff_user_id, notice_version, accepted_at, ip_hash)
+        VALUES (@Id, @StaffUserId, @NoticeVersion, @AcceptedAt, @IpHash)
+        """;
+
+    private const string SelectProfile = """
+        SELECT id, display_name, email_encrypted, encryption_key_version
+        FROM michipey.staff_user WHERE id = @Id AND status = 'ACTIVE' AND deleted_at IS NULL
+        """;
+
+    private const string UpdateName = """
+        UPDATE michipey.staff_user SET display_name = @DisplayName, updated_at = now() WHERE id = @Id
+        """;
+
+    private const string UpdateEmailSql = """
+        UPDATE michipey.staff_user
+        SET email_encrypted = @EmailEncrypted, email_hash = @EmailHash, encryption_key_version = @EncryptionKeyVersion, updated_at = now()
+        WHERE id = @Id
         """;
 
     public async Task<StaffUser?> FindByEmailAsync(string email, CancellationToken cancellationToken) =>
@@ -185,14 +200,40 @@ internal sealed class StaffUserRepository(DbSession db, FieldEncryptor encryptor
         }, db.Transaction, cancellationToken: cancellationToken));
     }
 
-    public Task AddPrivacyConsentAsync(Guid userId, string noticeVersion, DateTimeOffset acceptedAt, CancellationToken cancellationToken) =>
+    public Task AddPrivacyConsentAsync(Guid userId, string noticeVersion, DateTimeOffset acceptedAt, string? clientIp, CancellationToken cancellationToken) =>
         db.Connection.ExecuteAsync(new CommandDefinition(InsertConsent, new
         {
             Id = Guid.CreateVersion7(),
             StaffUserId = userId,
             NoticeVersion = noticeVersion,
             AcceptedAt = acceptedAt,
+            IpHash = hasher.HashIp(clientIp),
         }, db.Transaction, cancellationToken: cancellationToken));
+
+    public async Task<StaffProfile?> GetProfileAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var row = await db.Connection.QuerySingleOrDefaultAsync<StaffProfileRow>(new CommandDefinition(
+            SelectProfile, new { Id = id }, db.Transaction, cancellationToken: cancellationToken));
+        return row is null
+            ? null
+            : new StaffProfile(row.Id, row.DisplayName, encryptor.Decrypt(new EncryptedValue(row.EmailEncrypted, row.EncryptionKeyVersion), EmailPurpose));
+    }
+
+    public Task UpdateDisplayNameAsync(Guid id, string displayName, CancellationToken cancellationToken) =>
+        db.Connection.ExecuteAsync(new CommandDefinition(
+            UpdateName, new { Id = id, DisplayName = displayName }, db.Transaction, cancellationToken: cancellationToken));
+
+    public Task UpdateEmailAsync(Guid id, string email, CancellationToken cancellationToken)
+    {
+        var encrypted = encryptor.Encrypt(email.Trim(), EmailPurpose);
+        return db.Connection.ExecuteAsync(new CommandDefinition(UpdateEmailSql, new
+        {
+            Id = id,
+            EmailEncrypted = encrypted.Data,
+            EmailHash = hasher.HashEmail(email),
+            EncryptionKeyVersion = encrypted.KeyVersion,
+        }, db.Transaction, cancellationToken: cancellationToken));
+    }
 }
 
 internal sealed class RefreshTokenRepository(DbSession db) : IRefreshTokenRepository
@@ -215,6 +256,11 @@ internal sealed class RefreshTokenRepository(DbSession db) : IRefreshTokenReposi
     private const string RevokeAll = """
         UPDATE michipey.refresh_token SET revoked_at = @Now
         WHERE staff_user_id = @StaffUserId AND revoked_at IS NULL
+        """;
+
+    private const string RevokeAllExcept = """
+        UPDATE michipey.refresh_token SET revoked_at = @Now
+        WHERE staff_user_id = @StaffUserId AND revoked_at IS NULL AND id <> @KeepId
         """;
 
     public Task AddAsync(RefreshTokenRecord token, CancellationToken cancellationToken)
@@ -241,6 +287,10 @@ internal sealed class RefreshTokenRepository(DbSession db) : IRefreshTokenReposi
     public Task RevokeAllAsync(Guid staffUserId, DateTimeOffset now, CancellationToken cancellationToken) =>
         db.Connection.ExecuteAsync(new CommandDefinition(
             RevokeAll, new { StaffUserId = staffUserId, Now = now }, db.Transaction, cancellationToken: cancellationToken));
+
+    public Task RevokeAllExceptAsync(Guid staffUserId, Guid keepId, DateTimeOffset now, CancellationToken cancellationToken) =>
+        db.Connection.ExecuteAsync(new CommandDefinition(
+            RevokeAllExcept, new { StaffUserId = staffUserId, KeepId = keepId, Now = now }, db.Transaction, cancellationToken: cancellationToken));
 }
 
 internal sealed class AuditLog(DbSession db, KeyedHasher hasher) : IAuditLog

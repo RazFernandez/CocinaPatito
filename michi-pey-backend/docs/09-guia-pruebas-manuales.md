@@ -459,8 +459,9 @@ mensajes que no se pudieron procesar (por ejemplo, los de la parte C).
 
 ### Postman, Insomnia o Bruno
 
-Hay una colección lista con 29 peticiones y sus verificaciones: `tests/postman/MichiPey.postman_collection.json`.
-Repite las partes B y C, y la carpeta 6 emite un QR real con Pey.
+Hay una colección lista con 44 peticiones y sus verificaciones: `tests/postman/MichiPey.postman_collection.json`.
+Repite las partes B y C; la carpeta 6 emite un QR real con Pey, y la carpeta 7 prueba el registro, la edición del
+perfil y que un usuario no ve ni cancela las cuentas de otro.
 
 La colección no guarda variables. Todas viven en tres entornos, uno por archivo en la misma carpeta:
 
@@ -475,6 +476,10 @@ La colección no guarda variables. Todas viven en tres entornos, uno por archivo
    `staffPassword` (los `DEV_STAFF_*` de `michipey.env`) y `webhookSecret` (`PEY_WEBHOOK_SECRET`).
 3. Selecciónenlo en el selector de entornos (arriba a la derecha).
 4. Con la API encendida, ejecuten las carpetas 1 a 5 con el *Runner*. La carpeta 6 ejecútenla aparte.
+5. La carpeta 7 también va aparte, al menos un minuto después de las otras. Crea un usuario de prueba nuevo en cada
+   ejecución (`QA-<número>@example.com`), le cambia el nombre y el correo, y tarda cerca de 2 minutos: cada petición
+   espera 12.5 segundos para no pasar el límite de 5 por minuto por IP. Al terminar, la sesión guardada en el entorno es
+   la de ese usuario; vuelvan a ejecutar "Login" de la carpeta 1 para regresar a la suya.
 
 Protecciones que trae la colección:
 
@@ -482,7 +487,8 @@ Protecciones que trae la colección:
   Postman muestra un error en lugar de enviarla. También falla si el entorno no tiene `baseUrl`.
 - **`allowWrites`** permite crear y cancelar cuentas y emitir QR. **`allowFakeWebhooks`** permite mandar webhooks de
   prueba. Si no valen `"true"`, esas peticiones se saltan y la consola de Postman dice por qué.
-- **En production** las dos valen `"false"`: solo corren lecturas, login, refresh y logout. No cambien eso.
+- **En production** las dos valen `"false"`: solo corren lecturas, login, refresh y logout. El registro y los cambios
+  de perfil también se saltan. No cambien eso.
 - Cada entorno guarda su propia sesión (`accessToken`, `refreshToken`) y los `id` de sus cuentas, así que no se
   mezclan.
 

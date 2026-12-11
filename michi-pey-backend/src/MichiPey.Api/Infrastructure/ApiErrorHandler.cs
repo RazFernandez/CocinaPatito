@@ -23,6 +23,8 @@ internal sealed partial class ApiErrorHandler(IProblemDetailsService problems, I
                 => (StatusCodes.Status503ServiceUnavailable, "PEY_NOT_CONFIGURED", "The Pey API key is not configured on the server."),
             PeyException { IsTransient: true } => (StatusCodes.Status503ServiceUnavailable, "PEY_UNAVAILABLE", "Pey is not available right now. Try again."),
             PeyException => (StatusCodes.Status502BadGateway, "PEY_REJECTED", "Pey rejected the request."),
+            PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "staff_user_email_hash_key" }
+                => (StatusCodes.Status409Conflict, DomainErrors.EmailAlreadyInUse, "This e-mail address is already registered."),
             PostgresException { SqlState: PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.DeadlockDetected or PostgresErrorCodes.LockNotAvailable }
                 => (StatusCodes.Status409Conflict, "CONCURRENT_UPDATE", "Another request changed the same data. Try again."),
             BadHttpRequestException ex => (ex.StatusCode, "INVALID_REQUEST", "The request is not valid."),
@@ -50,6 +52,7 @@ internal sealed partial class ApiErrorHandler(IProblemDetailsService problems, I
         DomainErrors.BillNotOpen or DomainErrors.BillHasPayments or DomainErrors.ParticipantAlreadyPaid or DomainErrors.QrAttemptNotActive
             => StatusCodes.Status409Conflict,
         DomainErrors.QrRequestedTooSoon => StatusCodes.Status429TooManyRequests,
+        DomainErrors.EmailAlreadyInUse => StatusCodes.Status409Conflict,
         _ => StatusCodes.Status422UnprocessableEntity,
     };
 

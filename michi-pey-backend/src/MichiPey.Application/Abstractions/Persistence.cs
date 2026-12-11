@@ -74,7 +74,35 @@ public interface IBillRepository
     /// <param name="bill">Modified bill.</param>
     /// <param name="cancellationToken">Cancellation.</param>
     Task SaveStateAsync(Bill bill, CancellationToken cancellationToken);
+
+    /// <summary>True when the bill exists and was created by the user (each staff user only sees their own bills).</summary>
+    /// <param name="billId">Bill identifier.</param>
+    /// <param name="staffUserId">Authenticated staff user.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    Task<bool> IsCreatedByAsync(Guid billId, Guid staffUserId, CancellationToken cancellationToken);
+
+    /// <summary>Open bills created by the user, newest first.</summary>
+    /// <param name="staffUserId">Authenticated staff user.</param>
+    /// <param name="limit">Maximum number of bills.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    Task<IReadOnlyList<BillSummary>> ListOpenByCreatorAsync(Guid staffUserId, int limit, CancellationToken cancellationToken);
 }
+
+/// <summary>One line of the list of open bills (<c>GET /api/bills?status=OPEN</c>).</summary>
+/// <param name="Id">Bill identifier.</param>
+/// <param name="Title">Title.</param>
+/// <param name="Status">Always <c>OPEN</c> in this list.</param>
+/// <param name="CurrencyCode">Currency.</param>
+/// <param name="TotalAmount">Total.</param>
+/// <param name="PaidAmount">Sum of paid shares.</param>
+/// <param name="PendingAmount">Total minus paid.</param>
+/// <param name="SplitMethod">EQUAL or CUSTOM.</param>
+/// <param name="ParticipantCount">Number of people.</param>
+/// <param name="PaidCount">People who already paid.</param>
+/// <param name="CreatedAt">Creation time.</param>
+public sealed record BillSummary(
+    Guid Id, string Title, string Status, string CurrencyCode, decimal TotalAmount, decimal PaidAmount, decimal PendingAmount,
+    string SplitMethod, int ParticipantCount, int PaidCount, DateTimeOffset CreatedAt);
 
 /// <summary>History of CoDi QR attempts (D16). QR text is encrypted at rest by the implementation.</summary>
 public interface ICodiQrAttemptRepository
@@ -281,9 +309,34 @@ public interface IStaffUserRepository
     /// <param name="userId">User identifier.</param>
     /// <param name="noticeVersion">Version of the notice.</param>
     /// <param name="acceptedAt">Acceptance time.</param>
+    /// <param name="clientIp">Client IP; stored only as a keyed hash. Null when there is none (seed).</param>
     /// <param name="cancellationToken">Cancellation.</param>
-    Task AddPrivacyConsentAsync(Guid userId, string noticeVersion, DateTimeOffset acceptedAt, CancellationToken cancellationToken);
+    Task AddPrivacyConsentAsync(Guid userId, string noticeVersion, DateTimeOffset acceptedAt, string? clientIp, CancellationToken cancellationToken);
+
+    /// <summary>Reads the profile of an active user, decrypting the e-mail address.</summary>
+    /// <param name="id">User identifier.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>The profile, or null when the user does not exist, is disabled or deleted.</returns>
+    Task<StaffProfile?> GetProfileAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>Changes the display name.</summary>
+    /// <param name="id">User identifier.</param>
+    /// <param name="displayName">New name, already validated.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    Task UpdateDisplayNameAsync(Guid id, string displayName, CancellationToken cancellationToken);
+
+    /// <summary>Changes the e-mail address; the implementation encrypts it and recomputes its hash.</summary>
+    /// <param name="id">User identifier.</param>
+    /// <param name="email">New address, already normalised.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    Task UpdateEmailAsync(Guid id, string email, CancellationToken cancellationToken);
 }
+
+/// <summary>What a staff user sees of their own account.</summary>
+/// <param name="Id">Identifier.</param>
+/// <param name="DisplayName">Name shown in the app.</param>
+/// <param name="Email">E-mail address, decrypted.</param>
+public sealed record StaffProfile(Guid Id, string DisplayName, string Email);
 
 /// <summary>A staff user.</summary>
 /// <param name="Id">Identifier.</param>
@@ -317,6 +370,13 @@ public interface IRefreshTokenRepository
     /// <param name="now">Revocation time.</param>
     /// <param name="cancellationToken">Cancellation.</param>
     Task RevokeAllAsync(Guid staffUserId, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>Revokes every active token of the user except one (the current session).</summary>
+    /// <param name="staffUserId">User identifier.</param>
+    /// <param name="keepId">Token of the session that stays open.</param>
+    /// <param name="now">Revocation time.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    Task RevokeAllExceptAsync(Guid staffUserId, Guid keepId, DateTimeOffset now, CancellationToken cancellationToken);
 }
 
 /// <summary>A refresh token row.</summary>

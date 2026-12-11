@@ -127,8 +127,9 @@ public interface IAccessTokenIssuer
 {
     /// <summary>Creates an access token for the user.</summary>
     /// <param name="user">User.</param>
+    /// <param name="sessionId">Refresh token issued with it; goes in the <c>sid</c> claim to identify the session.</param>
     /// <param name="now">Current time.</param>
-    AccessToken Issue(StaffUser user, DateTimeOffset now);
+    AccessToken Issue(StaffUser user, Guid sessionId, DateTimeOffset now);
 }
 
 /// <summary>A signed access token.</summary>

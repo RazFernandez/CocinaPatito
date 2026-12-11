@@ -109,6 +109,21 @@ public sealed class IssueQrHandlerTests
     }
 
     [Fact]
+    public async Task Another_users_bill_is_not_found_and_pey_is_not_called()
+    {
+        var bill = _f.NewBill();
+        var stranger = Guid.CreateVersion7();
+        _f.Bills.IsCreatedByAsync(bill.Id, stranger, Arg.Any<CancellationToken>()).Returns(false);
+
+        var ex = await Should.ThrowAsync<Bills.NotFoundException>(() =>
+            Handler().HandleAsync(new IssueQrCommand(stranger, bill.Id, bill.Participants[0].Id, null), TestContext.Current.CancellationToken));
+
+        ex.Code.ShouldBe("BILL_NOT_FOUND");
+        await _f.Bills.DidNotReceiveWithAnyArgs().LockParticipantAsync(default, default, TestContext.Current.CancellationToken);
+        await _f.Pey.DidNotReceiveWithAnyArgs().CreateCodiQrAsync(default!, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public async Task Unknown_participant_is_not_found()
     {
         _f.Bills.LockParticipantAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(false);

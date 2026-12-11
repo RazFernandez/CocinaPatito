@@ -46,6 +46,24 @@ internal sealed class BillRepository(DbSession db) : IBillRepository
 
     private const string SelectBillIdOfParticipant = "SELECT bill_id FROM michipey.bill_participant WHERE id = @ParticipantId";
 
+    private const string SelectIsCreatedBy = """
+        SELECT EXISTS (SELECT 1 FROM michipey.bill WHERE id = @BillId AND created_by_user_id = @StaffUserId)
+        """;
+
+    // Uses ix_bill_created_by (created_by_user_id, created_at DESC) and the (bill_id, position) unique index.
+    private const string SelectOpenByCreator = """
+        SELECT b.id, b.title, b.status, b.currency_code, b.total_amount, b.split_method, b.created_at,
+               COALESCE(SUM(p.share_amount) FILTER (WHERE p.status = 'PAID'), 0) AS paid_amount,
+               COUNT(p.id)::int AS participant_count,
+               (COUNT(p.id) FILTER (WHERE p.status = 'PAID'))::int AS paid_count
+        FROM michipey.bill b
+        JOIN michipey.bill_participant p ON p.bill_id = b.id
+        WHERE b.created_by_user_id = @StaffUserId AND b.status = 'OPEN'
+        GROUP BY b.id
+        ORDER BY b.created_at DESC
+        LIMIT @Limit
+        """;
+
     private const string UpdateBill = """
         UPDATE michipey.bill
         SET status = @Status, settled_at = @SettledAt, cancelled_at = @CancelledAt, updated_at = now()
@@ -95,6 +113,17 @@ internal sealed class BillRepository(DbSession db) : IBillRepository
 
     public Task LockAllParticipantsAsync(Guid billId, CancellationToken cancellationToken) =>
         db.Connection.QueryAsync<Guid>(new CommandDefinition(LockParticipants, new { BillId = billId }, db.Transaction, cancellationToken: cancellationToken));
+
+    public Task<bool> IsCreatedByAsync(Guid billId, Guid staffUserId, CancellationToken cancellationToken) =>
+        db.Connection.ExecuteScalarAsync<bool>(new CommandDefinition(
+            SelectIsCreatedBy, new { BillId = billId, StaffUserId = staffUserId }, db.Transaction, cancellationToken: cancellationToken));
+
+    public async Task<IReadOnlyList<BillSummary>> ListOpenByCreatorAsync(Guid staffUserId, int limit, CancellationToken cancellationToken) =>
+        [.. (await db.Connection.QueryAsync<BillSummaryRow>(new CommandDefinition(
+            SelectOpenByCreator, new { StaffUserId = staffUserId, Limit = limit }, db.Transaction, cancellationToken: cancellationToken)))
+            .Select(r => new BillSummary(
+                r.Id, r.Title, r.Status, r.CurrencyCode, r.TotalAmount, r.PaidAmount, r.TotalAmount - r.PaidAmount, r.SplitMethod,
+                r.ParticipantCount, r.PaidCount, Db.Utc(r.CreatedAt)))];
 
     public Task<Guid?> FindBillIdAsync(Guid participantId, CancellationToken cancellationToken) =>
         db.Connection.ExecuteScalarAsync<Guid?>(new CommandDefinition(

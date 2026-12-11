@@ -19,7 +19,7 @@ public sealed class AuthServiceTests
 
     public AuthServiceTests()
     {
-        _issuer.Issue(Arg.Any<StaffUser>(), Arg.Any<DateTimeOffset>()).Returns(new AccessToken("jwt", Fixture.Start.AddMinutes(15)));
+        _issuer.Issue(Arg.Any<StaffUser>(), Arg.Any<Guid>(), Arg.Any<DateTimeOffset>()).Returns(new AccessToken("jwt", Fixture.Start.AddMinutes(15)));
         _factory.Create().Returns(("refresh-new", [1, 2, 3]));
         _factory.Hash(Arg.Any<string>()).Returns([9, 9, 9]);
     }
@@ -48,6 +48,19 @@ public sealed class AuthServiceTests
         tokens.AccessToken.ShouldBe("jwt");
         tokens.RefreshToken.ShouldBe("refresh-new");
         await _tokens.Received(1).AddAsync(Arg.Is<RefreshTokenRecord>(t => t.TokenHash.SequenceEqual(new byte[] { 1, 2, 3 })), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Access_token_carries_the_id_of_its_refresh_token_as_session()
+    {
+        _users.FindByEmailAsync("caja@example.com", Arg.Any<CancellationToken>()).Returns(_user);
+        _hasher.Verify("correcta-123", _user.PasswordHash).Returns(true);
+        RefreshTokenRecord? stored = null;
+        await _tokens.AddAsync(Arg.Do<RefreshTokenRecord>(t => stored = t), Arg.Any<CancellationToken>());
+
+        await Service().LoginAsync("caja@example.com", "correcta-123", null, TestContext.Current.CancellationToken);
+
+        _issuer.Received(1).Issue(_user, stored!.Id, Arg.Any<DateTimeOffset>());
     }
 
     [Fact]

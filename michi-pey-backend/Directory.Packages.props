@@ -39,6 +39,11 @@
     (5.9). Pinning the whole family to one version avoids mixing them.
   -->
   <ItemGroup Label="Transitive pins">
+    <!--
+      Microsoft.Bcl.Cryptography comes in transitively (JWT libraries) at 10.0.2, affected by CVE-2026-128145
+      (GHSA-jhxf-6qff-p2jg, denial of service, published 10-dec-2026). 10.0.16 is the first patched version.
+    -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageVersion Include="Microsoft.CodeAnalysis" Version="5.9.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.Scripting" Version="5.9.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.Common" Version="5.9.0" />

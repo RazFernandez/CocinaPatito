@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "MichiPey · pruebas funcionales",
-    "description": "Pruebas funcionales del backend MichiPey. Cada petición trae sus verificaciones (pestaña Scripts).\n\nLa colección no guarda variables: todas viven en los entornos `MichiPey · develop`, `MichiPey · staging` y `MichiPey · production` (archivos *.postman_environment.json de esta misma carpeta). Seleccionen uno antes de ejecutar; sin entorno de MichiPey, ninguna petición sale.\n\nEn el entorno, columna **Current value** (no en Initial value), llenen `staffEmail` y `staffPassword` (en develop, los DEV_STAFF_* de michipey.env) y, en develop, `webhookSecret` (PEY_WEBHOOK_SECRET).\n\nProtecciones: `allowWrites` y `allowFakeWebhooks` deciden qué se permite en cada entorno. En production las dos son \"false\": solo corren lecturas, login, refresh y logout.\n\nEn develop, ejecuten las carpetas 1 a 5 en orden con el Runner. La carpeta 6 crea un QR real en Pey: ejecútenla aparte.",
+    "description": "Pruebas funcionales del backend MichiPey. Cada petición trae sus verificaciones (pestaña Scripts).\n\nLa colección no guarda variables: todas viven en los entornos `MichiPey · develop`, `MichiPey · staging` y `MichiPey · production` (archivos *.postman_environment.json de esta misma carpeta). Seleccionen uno antes de ejecutar; sin entorno de MichiPey, ninguna petición sale.\n\nEn el entorno, columna **Current value** (no en Initial value), llenen `staffEmail` y `staffPassword` (en develop, los DEV_STAFF_* de michipey.env) y, en develop, `webhookSecret` (PEY_WEBHOOK_SECRET).\n\nProtecciones: `allowWrites` y `allowFakeWebhooks` deciden qué se permite en cada entorno. En production las dos son \"false\": solo corren lecturas, login, refresh y logout (ni registro ni cambios de perfil).\n\nEn develop, ejecuten las carpetas 1 a 5 en orden con el Runner. La carpeta 6 crea un QR real en Pey: ejecútenla aparte. La carpeta 7 crea un usuario de prueba y tarda cerca de 2 minutos: ejecútenla aparte.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -35,7 +35,7 @@
           "};",
           "if (path.startsWith(\"/webhooks/\")) {",
           "  if (pm.environment.get(\"allowFakeWebhooks\") !== \"true\") { skip(\"allowFakeWebhooks\", \"webhooks de prueba\"); }",
-          "} else if (pm.request.method !== \"GET\" && !path.startsWith(\"/api/auth/\")) {",
+          "} else if (pm.request.method !== \"GET\" && ![\"/api/auth/login\", \"/api/auth/refresh\", \"/api/auth/logout\"].includes(path)) {",
           "  if (pm.environment.get(\"allowWrites\") !== \"true\") { skip(\"allowWrites\", \"crear ni modificar datos\"); }",
           "}"
         ]
@@ -328,6 +328,101 @@
           ]
         },
         {
+          "name": "Mis cuentas abiertas",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/bills?status=OPEN",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bills"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "OPEN"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"billId\")) {",
+                  "  console.log(\"Se salta \\\"\" + pm.info.requestName + \"\\\": no hay cuenta creada\");",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const list = pm.response.json();",
+                  "const mine = list.find(b => b.id === pm.environment.get(\"billId\"));",
+                  "pm.test(\"incluye la cuenta recién creada\", () => pm.expect(mine).to.be.an(\"object\"));",
+                  "pm.test(\"resumen con montos y personas\", () => {",
+                  "  pm.expect(mine.status).to.eql(\"OPEN\");",
+                  "  pm.expect(mine.pendingAmount).to.eql(1000);",
+                  "  pm.expect(mine.participantCount).to.eql(3);",
+                  "  pm.expect(mine.paidCount).to.eql(0);",
+                  "});",
+                  "pm.test(\"máximo 50, de la más nueva a la más vieja\", () => {",
+                  "  pm.expect(list.length).to.be.at.most(50);",
+                  "  const dates = list.map(b => b.createdAt);",
+                  "  pm.expect(dates).to.eql([...dates].sort().reverse());",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Listar con otro estado -> 400",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/bills?status=SETTLED",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bills"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "SETTLED"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Crear cuenta CUSTOM 300",
           "request": {
             "method": "POST",
@@ -426,6 +521,53 @@
                 "exec": [
                   "pm.test(\"HTTP 409\", () => pm.response.to.have.status(409));",
                   "pm.test(\"code BILL_NOT_OPEN\", () => pm.expect(pm.response.json().code).to.eql(\"BILL_NOT_OPEN\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "La cuenta cancelada ya no está en abiertas",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/bills?status=OPEN",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bills"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "OPEN"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"billId\")) {",
+                  "  console.log(\"Se salta \\\"\" + pm.info.requestName + \"\\\": no hay cuenta creada\");",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"no aparece\", () => pm.expect(pm.response.json().map(b => b.id)).to.not.include(pm.environment.get(\"billId\")));"
                 ]
               }
             }
@@ -1369,6 +1511,596 @@
         }
       ],
       "description": "Necesita PEY_API_KEY y PEY_BANK_ACCOUNT_ID reales. Crea un QR real en Pey (no cobra nada hasta que alguien lo paga). Para pagar: guía, parte D3. Después de pagar, vuelvan a ejecutar 'Ver la cuenta'."
+    },
+    {
+      "name": "7. Registro y perfil",
+      "item": [
+        {
+          "name": "Registrar un usuario nuevo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"displayName\": \"Usuario de prueba\",\n  \"email\": \"{{newStaffEmail}}\",\n  \"password\": \"{{newStaffPassword}}\",\n  \"acceptedTerms\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Respeta el límite de 5 por minuto por IP (login, refresh, registro y perfil).",
+                  "setTimeout(() => {}, 12500);",
+                  "const chars = \"abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789\";",
+                  "let password = \"\";",
+                  "for (let i = 0; i < 20; i++) { password += chars[Math.floor(Math.random() * chars.length)]; }",
+                  "pm.environment.set(\"newStaffEmail\", `QA-${Date.now()}@Example.com`);",
+                  "pm.environment.set(\"newStaffPassword\", password);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "",
+                  "const me = pm.response.json();",
+                  "pm.test(\"guarda el correo en minúsculas\", () => pm.expect(me.email).to.eql(pm.environment.get(\"newStaffEmail\").toLowerCase()));",
+                  "pm.test(\"Location apunta a /api/auth/me\", () => pm.expect(pm.response.headers.get(\"Location\")).to.eql(\"/api/auth/me\"));",
+                  "pm.environment.set(\"newStaffEmail\", me.email);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Registrar el mismo correo -> 409",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"displayName\": \"Usuario de prueba\",\n  \"email\": \"{{newStaffEmail}}\",\n  \"password\": \"{{newStaffPassword}}\",\n  \"acceptedTerms\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Respeta el límite de 5 por minuto por IP (login, refresh, registro y perfil).",
+                  "setTimeout(() => {}, 12500);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"code EMAIL_ALREADY_IN_USE\", () => pm.expect(pm.response.json().code).to.eql(\"EMAIL_ALREADY_IN_USE\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Registrar sin aceptar términos -> 422",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"displayName\": \"Usuario de prueba\",\n  \"email\": \"otro-{{$timestamp}}@example.com\",\n  \"password\": \"{{newStaffPassword}}\",\n  \"acceptedTerms\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Respeta el límite de 5 por minuto por IP (login, refresh, registro y perfil).",
+                  "setTimeout(() => {}, 12500);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"code TERMS_NOT_ACCEPTED\", () => pm.expect(pm.response.json().code).to.eql(\"TERMS_NOT_ACCEPTED\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login con el usuario nuevo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{newStaffEmail}}\",\n  \"password\": \"{{newStaffPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Respeta el límite de 5 por minuto por IP (login, refresh, registro y perfil).",
+                  "setTimeout(() => {}, 12500);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const s = pm.response.json();",
+                  "pm.environment.set(\"accessToken\", s.accessToken);",
+                  "pm.environment.set(\"refreshToken\", s.refreshToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Me del usuario nuevo",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"trae su correo\", () => pm.expect(pm.response.json().email).to.eql(pm.environment.get(\"newStaffEmail\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cambiar el nombre",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"displayName\": \"Usuario de prueba editado\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Respeta el límite de 5 por minuto por IP (login, refresh, registro y perfil).",
+                  "setTimeout(() => {}, 12500);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"nombre nuevo\", () => pm.expect(pm.response.json().displayName).to.eql(\"Usuario de prueba editado\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cambiar el correo sin contraseña -> 422",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"nuevo-{{$timestamp}}@example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Respeta el límite de 5 por minuto por IP (login, refresh, registro y perfil).",
+                  "setTimeout(() => {}, 12500);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"code INVALID_CURRENT_PASSWORD\", () => pm.expect(pm.response.json().code).to.eql(\"INVALID_CURRENT_PASSWORD\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cambiar el correo con la contraseña actual",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"nuevo-{{$timestamp}}@example.com\",\n  \"currentPassword\": \"{{newStaffPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Respeta el límite de 5 por minuto por IP (login, refresh, registro y perfil).",
+                  "setTimeout(() => {}, 12500);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const me = pm.response.json();",
+                  "pm.test(\"correo nuevo\", () => pm.expect(me.email).to.match(/^nuevo-\\d+@example\\.com$/));",
+                  "pm.environment.set(\"newStaffEmail\", me.email);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Me muestra el correo nuevo",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"correo nuevo\", () => pm.expect(pm.response.json().email).to.eql(pm.environment.get(\"newStaffEmail\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "No ve la cuenta de otro usuario -> 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/bills/{{billId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bills",
+                "{{billId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"billId\")) {",
+                  "  console.log(\"Se salta \\\"\" + pm.info.requestName + \"\\\": no hay cuenta de la carpeta 2\");",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "No puede cancelar la cuenta de otro usuario -> 404",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/bills/{{billId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bills",
+                "{{billId}}",
+                "cancel"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"billId\")) {",
+                  "  console.log(\"Se salta \\\"\" + pm.info.requestName + \"\\\": no hay cuenta de la carpeta 2\");",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"code BILL_NOT_FOUND\", () => pm.expect(pm.response.json().code).to.eql(\"BILL_NOT_FOUND\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sus cuentas abiertas: ninguna",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/bills?status=OPEN",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bills"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "OPEN"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"lista vacía\", () => pm.expect(pm.response.json()).to.eql([]));"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": "Crea un usuario de prueba nuevo en cada ejecución (correo QA-<número>@example.com) y deja la sesión de ese usuario en accessToken. Tarda cerca de 2 minutos: cada petición espera 12.5 s por el límite de 5 por minuto por IP. Ejecútenla aparte, al menos un minuto después de las carpetas 1 a 5. En production no corre (allowWrites es \"false\")."
     }
   ]
 }

@@ -14,7 +14,7 @@ cobra a cada participante con un QR CoDi generado a través de la API de Pey.
 | [08-entorno-local-y-webhooks.md](08-entorno-local-y-webhooks.md) | Entorno local (Vagrant + Docker), puertos, datos y evaluación de webhooks (D27–D32) |
 | [09-guia-pruebas-manuales.md](09-guia-pruebas-manuales.md) | **Cómo probar el backend a mano en local**, paso a paso y con los resultados esperados ([PDF](guia-pruebas-manuales-2026-11-29.pdf)) |
 | [10-despliegue-railway.md](10-despliegue-railway.md) | **Cómo publicar el backend en Railway** (Postgres, RabbitMQ, API, Worker y webhook de Pey), paso a paso ([PDF](despliegue-railway-2026-12-06.pdf)) |
-| [11-consumo-api-frontend.md](11-consumo-api-frontend.md) | **Cómo consume la API la app**: URLs, sesión, endpoints, errores y avisos en vivo (SSE) ([PDF](consumo-api-frontend-2026-12-06.pdf)) |
+| [11-consumo-api-frontend.md](11-consumo-api-frontend.md) | **Cómo consume la API la app**: URLs, sesión, endpoints, errores y avisos en vivo (SSE) ([PDF](consumo-api-frontend-2026-12-10.pdf)) |
 
 Los documentos anteriores (01, 02, 03 y 05) se retiraron en la reorganización del repositorio y siguen
 disponibles en el historial de git.
