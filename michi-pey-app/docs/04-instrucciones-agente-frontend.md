@@ -42,6 +42,10 @@
 
 ## 1. Qué leer y en qué orden
 
+> **¿Vas a empezar a programar la app sin contexto previo?** Abre primero
+> [`06-relevo-para-generar-el-frontend.md`](06-relevo-para-generar-el-frontend.md): dice el estado actual y qué leer en
+> cada etapa.
+
 Lee estos documentos antes de escribir código. Si dos documentos se contradicen, manda el de **número de prioridad
 menor** en esta tabla.
 
@@ -52,7 +56,8 @@ menor** en esta tabla.
 | 3 | Sistema de diseño | [`michi-pey-design.md`](michi-pey-design.md) | Colores, tipografía, íconos, estructura de carpetas Flutter y reglas de UX del cobro. Es obligatorio para la UI |
 | 4 | Wireframes de alta fidelidad | [`high-fidelity-wireframes/`](high-fidelity-wireframes/) (flujos 01 a 08) | Qué pantallas existen y qué hace cada botón. Cada flujo trae un PDF con sus decisiones de diseño |
 | 5 | Decisiones técnicas del frontend | [`01-decisiones-tecnicas-frontend.md`](01-decisiones-tecnicas-frontend.md) | Librerías elegidas (DF1–DF13) |
-| 6 | Requerimientos al backend | [`02-requerimientos-api-backend.md`](02-requerimientos-api-backend.md) | Qué se pidió al backend y en qué quedó (homologado con lo implementado) |
+| 6 | **Arquitectura del frontend** | [`05-arquitectura-frontend.md`](05-arquitectura-frontend.md) | Carpetas, capas, red, sesión, estado, rutas, mapa de las 77 pantallas, pruebas y orden de construcción |
+| 7 | Requerimientos al backend | [`02-requerimientos-api-backend.md`](02-requerimientos-api-backend.md) | Qué se pidió al backend y en qué quedó (homologado con lo implementado) |
 | — | Pruebas manuales del backend | [`michi-pey-backend/docs/09-guia-pruebas-manuales.md`](../../michi-pey-backend/docs/09-guia-pruebas-manuales.md) | Cómo levantar y probar el backend en local, y la colección de Postman |
 | — | Despliegue en Railway | [`michi-pey-backend/docs/10-despliegue-railway.md`](../../michi-pey-backend/docs/10-despliegue-railway.md) | Solo si necesitas entender el ambiente publicado (CORS, variables, cuenta bancaria) |
 
@@ -81,6 +86,7 @@ Cada regla cita dónde está el detalle. No las resumas a tu manera en el códig
 | Access token de 15 min y refresh token rotativo de 7 días; guárdalos en `flutter_secure_storage` | Guía 11, §5.1; doc 01, DF1 |
 | **Refresh de un solo vuelo** (*single-flight*): si varias peticiones reciben `401` a la vez, solo una renueva. Reusar un refresh token ya renovado cierra **todas** las sesiones del usuario | Guía 11, §5.3; doc 01, DF6; doc 03, D16 |
 | Un `401` **sin** `code` → renovar una vez; un `401 INVALID_REFRESH_TOKEN` → borrar tokens e ir a login | Guía 11, §4.1 y §5.3 |
+| **Refresh sin respuesta** (tiempo agotado o conexión cortada): no reenvíes ese token; borra los tokens e ir a login | Guía 11, §5.3; doc 05, 5.4 |
 | Un `429` en el refresh **no** es sesión vencida: no borres tokens, reintenta más tarde | Doc 03, sección 4 |
 | Al arrancar: `GET /api/auth/me`; si da `401`, refresh; si falla, login. Con `termsAccepted: false`, solo el flujo 08 | Guía 11, §5.4, §5.9 y §8 |
 | Logout: `POST /api/auth/logout` y borrar tokens (cierra solo este teléfono); si el access token ya venció, borrarlos de todas formas e ir a login | Guía 11, §5.5; doc 03, D16 |
@@ -193,8 +199,8 @@ conviene recordar porque cambiaron respecto a versiones anteriores:
 | Registro y perfil | `register`, `GET /api/auth/me` (con `email`) y `PATCH /api/auth/me` existen; se conectan directo |
 | Endpoints | Son 17 para la app, contando `health` (guía 11, §6); la tabla "API" del README del backend también los lista |
 | Notificaciones *push* | No existen en esta versión: solo QR CoDi y avisos SSE |
-| Documento de arquitectura del frontend | Cuando se escriba, se llamará `05-arquitectura-frontend.md` |
-| Wireframes 01 a 05 | Corregidos el 12 de diciembre de 2026 (PNG y PDF): usa los de la carpeta, no copias viejas. Lista de pantallas en el doc 03, sección 6. `2.16–2.18` también llevan "Mesa o referencia" aunque no lo muestren |
+| Documento de arquitectura del frontend | [`05-arquitectura-frontend.md`](05-arquitectura-frontend.md), escrito el 12 de diciembre de 2026 |
+| Wireframes 01 a 05 | Corregidos el 12 de diciembre de 2026 (PNG y PDF): usa los de la carpeta, no copias viejas. Lista de pantallas en el doc 03, sección 6. |
 | Carpetas de wireframes | `docs/low-fidelity-wireframes/` y `docs/high-fidelity-wireframes/` |
 
 Si encuentras una contradicción nueva, manda la guía 11 del backend y anótala en el documento 03.
@@ -294,7 +300,9 @@ Reglas de diseño que ya sigue todo el backend:
 | Límite por IP compartido por los teléfonos en el mismo Wi-Fi | **Resuelto** (10 de diciembre de 2026): límites separados por ruta y pausa por teléfono | Doc 03, D13 y D17 |
 | Endpoint de administración para pedir aceptar los términos de nuevo | **Opcional, no implementado** hasta que el equipo lo indique; la app ya lo soporta porque maneja el `403` | Guía 11, §5.9 |
 | Ambiente de Railway | **No existe todavía** (12 de diciembre de 2026). Se instala desde cero con el manual 10, que también registra la cuenta bancaria predeterminada. Mientras tanto, prueba contra el ambiente local | Doc 03, sección 5; manual 10 |
-| Texto legal de los términos y la frase "sin comisiones adicionales" | **Por aprobar** por el equipo y por confirmar con Pey | Guía 11, §5.9 |
+| Texto legal de los términos | **Por aprobar** por el equipo. La frase "sin comisiones" ya está confirmada | Guía 11, §5.9 |
+| Librerías (DF1–DF13) | **Confirmadas** (12 de diciembre de 2026). No cambies ni agregues librerías sin preguntar | Doc 01, sección 7 |
+| Documento de arquitectura | **Escrito** (12 de diciembre de 2026). Quedan 7 puntos menores por decidir; ninguno impide empezar | Doc 05, sección 16 |
 | URL de Railway y credenciales de prueba | Las pasa el backend por canal privado cuando termine la instalación | Guía 11, §1 |
 
 ---

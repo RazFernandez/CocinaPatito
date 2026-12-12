@@ -59,7 +59,7 @@ para decidir qué ajusta el frontend y qué, si acaso, se vuelve a discutir con 
 | D15 | Cambiar al mismo correo | No previsto | `422 EMAIL_UNCHANGED` | **Sí** | `7.6` |
 | D16 | Sesiones | Una sesión por usuario | Una sesión por teléfono; logout cierra solo esa | **Sí** (mensajes) | `7.12` |
 | D17 | Límites por minuto | 5 por IP, compartido | Login 20, registro 5, refresh 60 por IP; perfil 10 por usuario | **Sí** (manejo de `429`) | Todas |
-| D18 | Nombre del cobro | Sin campo en pantalla | `title` sigue obligatorio (1 a 80) | **Sí** | `2.4`, flujo `06` |
+| D18 | Nombre del cobro | Sin campo en pantalla | `title` sigue obligatorio (1 a 80) | **Sí** | `2.4–2.5`, `2.16–2.18`, `3.2`, flujo `06` |
 | D19 | Cobro con pendientes | Solo cancelar (sin pagos) | `POST /api/bills/{id}/close`: queda `CLOSED` | **Sí** | `6.8`, `6.9` |
 | D20 | Pagos que no coinciden | Solo el aviso `PAYMENT_FLAGGED` | Además `GET /api/payments/alerts` con el detalle | **Sí** | `6.10–6.12` |
 | D21 | Pago que no pasó | `2.11` y `2.12` hablaban de personas distintas | Reintento de **la misma persona**; no existe aviso de pago rechazado | **Sí** | `2.6`, `2.11`, `2.12`, `4.5` |
@@ -407,12 +407,11 @@ vencida.
 
 **Backend:** sin cambio: `title` es obligatorio, de 1 a 80 caracteres.
 
-**Qué hace la app:** en `2.4` agregar el campo opcional "Mesa o referencia" (flujo 06, `6.7`). Si queda vacío, la app
+**Qué hace la app:** en la pantalla del total agregar el campo opcional "Mesa o referencia" (flujo 06, `6.7`). Si queda vacío, la app
 manda `Cobro de las HH:mm` con la hora local. Así la lista de cobros pendientes (`6.2`) muestra algo reconocible y
 nunca un `id`.
 
-El campo ya está dibujado en `2.4`, `2.5` y `3.2`. **También va en `2.16` a `2.18`**, que no lo muestran: es el mismo
-formulario. Quien paga ve ese nombre en su banco, por ejemplo "Mesa 4 (2/4)"; no debe llevar datos personales.
+El campo está dibujado en `2.4`, `2.5`, `2.16` a `2.18` y `3.2`. Quien paga ve ese nombre en su banco, por ejemplo "Mesa 4 (2/4)"; no debe llevar datos personales.
 
 ---
 
@@ -497,8 +496,8 @@ quien administra MichiPey".
 ### D25. Un solo texto de términos y QR sin logotipo
 
 **Qué hace la app:**
-- Guardar **una sola vez** el texto de la guía 11, §5.9, y usarlo en `1.6`, `1.7`, `7.1` y el flujo `08`. Es un borrador:
-  el equipo debe aprobar el texto legal final y confirmar con Pey la frase "sin comisiones adicionales".
+- Guardar **una sola vez** el texto de la guía 11, §5.9, y usarlo en `1.6`, `1.7`, `7.1` y el flujo `08`. La frase
+  "sin comisiones" quedó **confirmada** por el equipo el 12 de diciembre de 2026. Falta aprobar el texto legal completo.
 - Dibujar el QR sin logotipo encima: puede impedir que el banco lo lea.
 
 ---
@@ -567,7 +566,7 @@ y PDF; si tienen copias descargadas, reemplácenlas:
 | Flujo | Pantallas corregidas |
 |---|---|
 | `01` | `1.2` un solo mensaje de error; `1.3` nombre o caja; `1.5` 12 caracteres o más; `1.6–1.8` términos únicos y botón "Crear cuenta" |
-| `02` | `2.4–2.5` campo "Mesa o referencia"; `2.6` sin logotipo y con "¿No pasó el pago?"; `2.7` "No se creó el QR"; `2.10` "Generar nuevo QR"; `2.11` y `2.12` reintento de la misma persona |
+| `02` | `2.4–2.5` campo "Mesa o referencia"; `2.6` sin logotipo y con "¿No pasó el pago?"; `2.7` "No se creó el QR"; `2.10` "Generar nuevo QR"; `2.11` y `2.12` reintento de la misma persona; `2.16–2.18` campo "Mesa o referencia" |
 | `03` | `3.2` campo "Mesa o referencia"; `3.6` QR sin logotipo |
 | `04` | `4.5` con "¿No pasó el pago?" |
 | `05` | `5.2–5.6` etiqueta "Nombre" y "Contraseña actual" en `5.4` |

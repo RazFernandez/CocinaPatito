@@ -51,6 +51,8 @@ Los wireframes viven en dos carpetas dentro de `michi-pey-app/docs/`:
 
 ## 4. Arquitectura Obligatoria de Carpetas y Archivos (Flutter)
 
+El árbol completo de carpetas de la app está en [`05-arquitectura-frontend.md`](05-arquitectura-frontend.md), sección 3; aquí solo aparece lo que exige el diseño.
+
 El agente de IA **DEBE** respetar esta estructura de directorios y separar las configuraciones en **tres archivos independientes** dentro de `lib/constants/`:
 
 ```
@@ -79,8 +81,9 @@ Este bloque muestra solo lo que exige el sistema de diseño. La lista completa d
 dependencies:
   flutter:
     sdk: flutter
-  google_fonts: ^8.0.0      # DF2 en 01-decisiones-tecnicas-frontend.md
-  flutter_svg: ^2.3.0       # DF3 en 01-decisiones-tecnicas-frontend.md
+  material_ui: ^1.13.0      # Material de Flutter: reemplaza a flutter/material.dart (obsoleto desde Flutter 3.47)
+  google_fonts: ^9.0.0      # DF2 en 01-decisiones-tecnicas-frontend.md
+  flutter_svg: ^2.6.0       # DF3 en 01-decisiones-tecnicas-frontend.md
 
 flutter:
   uses-material-design: true
@@ -105,7 +108,7 @@ flutter:
 ### Implementación base: `lib/constants/color_scheme.dart`
 
 ```
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'fonts.dart';
 
 /// Colores base y tokens semánticos de MichiPey.
@@ -301,7 +304,7 @@ Se definen **4 fuentes complementarias** (disponibles en Google Fonts) con roles
 
 ```
 import 'dart:ui';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'color_scheme.dart';
 
@@ -438,7 +441,7 @@ SvgPicture.asset(
 Tanto `color_scheme.dart` como `fonts.dart` se inyectan de forma centralizada en `MaterialApp`:
 
 ```
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'constants/color_scheme.dart';
 

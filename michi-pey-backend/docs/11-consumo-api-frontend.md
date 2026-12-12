@@ -11,8 +11,8 @@ pendientes (6.7), pagos por revisar (6.8), reintentar un pago que no pasó (6.4)
 texto de términos (5.9). Los ejemplos de respuesta salen de la API real corriendo con la misma imagen que se publica
 en Railway.
 
-La guía describe **qué** pedir y **qué** llega. No incluye código de la app: el diseño de pantallas y la estructura de
-Flutter están en `michi-pey-app/docs/michi-pey-design.md`.
+La guía describe **qué** pedir y **qué** llega. No incluye código de la app: el diseño de pantallas y la arquitectura de
+Flutter están en `michi-pey-app/docs/michi-pey-design.md` y `michi-pey-app/docs/05-arquitectura-frontend.md`.
 
 ## Contenido
 
@@ -236,6 +236,9 @@ Reglas que deben respetar, o la sesión se cierra:
 4. Si el refresh responde `401 INVALID_REFRESH_TOKEN`, borren los tokens y manden a login.
 5. El refresh tiene su propio límite (60 por minuto por IP): ya no comparte el límite del login.
 6. El refresh no necesita `X-Device-Id`: el refresh token ya pertenece a la sesión de ese teléfono.
+7. **Si el refresh se envió y no llegó respuesta** (tiempo agotado o conexión cortada), no reenvíen el mismo token: si el
+   backend sí lo procesó, se aplica la regla 2. Borren los tokens y manden a login. Si la conexión nunca se abrió (sin
+   red), el token sigue sirviendo.
 
 ### 5.4 Usuario actual
 
@@ -405,7 +408,8 @@ renovarlo.
 los términos). No se requiere hasta que el equipo lo indique; la app ya queda lista porque maneja el `403`.
 
 **Un solo texto.** El registro (1.6 y 1.7), el aviso 7.1 y el flujo 08 muestran **el mismo** texto; guárdenlo una sola
-vez en la app. Borrador vigente, pendiente de aprobación del equipo:
+vez en la app. Borrador vigente. La frase "sin comisiones" está confirmada por el equipo (12 de
+diciembre de 2026); falta aprobar el texto legal completo:
 
 1. MichiPey te ayuda a cobrar con CoDi a través de Pey, sin comisiones adicionales de MichiPey.
 2. Cada código QR dura 20 minutos y es para un solo pago. Si llega un pago de más o repetido, te avisamos para que
@@ -580,7 +584,7 @@ Respuesta `201`:
 
 | Campo | Qué hacer |
 |---|---|
-| `qrString` | **Dibújenlo tal cual como código QR** (por ejemplo, con el paquete `qr_flutter`). No lo modifiquen, no lo recorten, no lo decodifiquen ni lo muestren como texto. **Sin logotipo encima** (ni de Pey ni de MichiPey): puede impedir que el banco lo lea. Fondo blanco y margen amplio, como pide el diseño |
+| `qrString` | **Dibújenlo tal cual como código QR** (por ejemplo, con `pretty_qr_code`, el paquete elegido por el frontend). No lo modifiquen, no lo recorten, no lo decodifiquen ni lo muestren como texto. **Sin logotipo encima** (ni de Pey ni de MichiPey): puede impedir que el banco lo lea. Fondo blanco y margen amplio, como pide el diseño |
 | `amount` | Monto que verá el banco del pagador |
 | `expiresAt` | El QR vence 20 minutos después de emitido. Muestren la cuenta regresiva hasta esta hora; al llegar a cero, oculten el QR |
 
@@ -595,6 +599,9 @@ Reglas:
   hasta esa hora.
 - Si la persona ya pagó: `409 PARTICIPANT_ALREADY_PAID`. Si la cuenta no está abierta: `409 BILL_NOT_OPEN`.
 - La app **nunca** llama a Pey: todo pasa por este endpoint.
+- Esperen la respuesta **hasta 60 segundos** y no cancelen la petición al salir de la pantalla: el backend puede tardar
+  cerca de 46 s si Pey está lento, y cortarla antes puede dejar en Pey un código que nadie registró. Si no llega
+  respuesta, consulten la cuenta (6.3) antes de pedir otro.
 
 **Cuando el pago no pasó (pantallas 2.11 y 2.12).** Pey **no avisa** de pagos rechazados, así que no existe un evento de
 "pago fallido". Lo dice la persona, y el personal toca "¿No pasó el pago?" en la pantalla del QR (2.6 o 4.5):
