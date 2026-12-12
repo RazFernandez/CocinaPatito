@@ -1,8 +1,8 @@
-# Decisiones técnicas y selección de librerías del frontend (DF1–DF12)
+# Decisiones técnicas y selección de librerías del frontend (DF1–DF13)
 
 > **Propósito de este documento:** Reunir el análisis de dependencias y las decisiones técnicas que debemos cerrar **antes** de definir la arquitectura de carpetas y escribir código Flutter en `michi-pey-app`. Sigue el mismo enfoque de trazabilidad y sencillez que la documentación del backend (`michi-pey-backend/docs`).
 
-**Fecha:** 8 de diciembre de 2026 (homologado con los documentos 02, 03 y 04 el 10 de diciembre de 2026)  
+**Fecha:** 8 de diciembre de 2026 (actualizado el 12 de diciembre de 2026 con D19–D25 del documento 03; homologado con los documentos 02, 03 y 04 el 10 de diciembre de 2026; DF13 y tabla de alineación agregadas el mismo día, documento 03, D11–D18)  
 **Estado general:** En revisión (pendiente de aprobación final de las decisiones marcadas como **Pendiente**)  
 **Referencias base:**
 - Contrato de la API y flujos reales: `michi-pey-backend/docs/11-consumo-api-frontend.md`
@@ -16,7 +16,7 @@
 ## Contenido
 
 1. [Alcance real del frontend y alineación con el backend](#1-alcance-real-del-frontend-y-alineación-con-el-backend)
-2. [Resumen de decisiones (DF1–DF12)](#2-resumen-de-decisiones-df1df12)
+2. [Resumen de decisiones (DF1–DF13)](#2-resumen-de-decisiones-df1df13)
 3. [Dependencias base ("sí o sí")](#3-dependencias-base-sí-o-sí)
 4. [Decisiones técnicas por elegir](#4-decisiones-técnicas-por-elegir)
 5. [Qué NO necesitamos instalar](#5-qué-no-necesitamos-instalar)
@@ -31,8 +31,8 @@ La app de **MichiPey** (Flutter, **Android primero**) es una herramienta interna
 
 1. **Sesión con el backend propio:** registro (`POST /api/auth/register`), login con correo/contraseña (`POST /api/auth/login`), validación al arrancar (`GET /api/auth/me`), renovación automática de JWT cada 15 min con *refresh token* rotativo de un solo uso (`POST /api/auth/refresh`) y cierre de sesión (`POST /api/auth/logout`).
 2. **Creación y división de cuentas:** de 1 a 20 personas, reparto `EQUAL` (con aviso de centavos sobrantes) o `CUSTOM` (con gráfico de pastel proporcional y validaciones de mínimos por tamaño de grupo).
-3. **Cobro en vivo con QR CoDi:** solicitar el texto del QR al backend (`POST .../qr`), dibujarlo tal cual sobre fondo blanco puro (`#FFFFFF`), mostrar cuenta regresiva de 20 minutos, respetar la pausa de 15 segundos entre QRs de la misma persona (`nextQrAvailableAt` / `429`) y actualizar la pantalla automáticamente mediante **SSE** (`GET /api/bills/{billId}/events`) hasta liquidar o cancelar la cuenta.
-4. **Retomar cobros:** al arrancar, listar las cuentas abiertas del usuario (`GET /api/bills?status=OPEN`) para retomar un cobro si la app se cerró.
+3. **Cobro en vivo con QR CoDi:** solicitar el texto del QR al backend (`POST .../qr`), dibujarlo tal cual sobre fondo blanco puro (`#FFFFFF`), mostrar cuenta regresiva de 20 minutos, respetar la pausa de 15 segundos entre QRs de la misma persona (`nextQrAvailableAt` / `429`) y actualizar la pantalla automáticamente mediante **SSE** (`GET /api/bills/{billId}/events`) hasta liquidar, cerrar o cancelar la cuenta. Si el pago no pasó, reintentar con la misma persona (documento 03, D21).
+4. **Retomar cobros:** al arrancar, listar las cuentas abiertas del usuario (`GET /api/bills?status=OPEN`) para retomar un cobro si la app se cerró, cerrar uno con pendientes (`POST .../close`) y mostrar los pagos por revisar (`GET /api/payments/alerts`).
 5. **Ayuda contextual (`?`) y Configuración básica:** pantallas informativas de reglas de cobro y perfil sencillo: ver y editar nombre y correo (`GET` y `PATCH /api/auth/me`) y cierre de sesión.
 
 ### Notas importantes de alineación con el backend actual
@@ -44,11 +44,13 @@ Al cruzar los wireframes con la documentación vigente del backend (`11-consumo-
 | **Canal de cobro CoDi** | Solo **QR CoDi** (D15, D21). Las notificaciones *push* de CoDi quedaron fuera de esta versión. | No necesitamos integrar Firebase Cloud Messaging ni SDKs de notificaciones *push*. |
 | **Registro y edición de perfil** | Existen `POST /api/auth/register`, `GET /api/auth/me` (devuelve `id`, `displayName` y `email`) y `PATCH /api/auth/me` (cambiar el correo pide `currentPassword`). | Las pantallas de los wireframes 01 y 05 se conectan directo. Detalles y diferencias con lo que se pidió: documento 03 (D1–D5, D8–D10). |
 | **Cuentas por usuario** | Cada usuario solo ve sus cuentas; las de otro responden `404`. Existe `GET /api/bills?status=OPEN` para retomar cobros. | Retomar un cobro desde otro teléfono requiere el mismo usuario (documento 03, D6 y D7). |
+| **Sesión por teléfono y términos** | El login lee `X-Device-Id` y `X-Device-Name`; 5 contraseñas incorrectas pausan 5 minutos solo ese teléfono (`429 LOGIN_TEMPORARILY_LOCKED`). `GET /api/auth/me` trae `termsAccepted`; sin aceptar, todo responde `403 TERMS_ACCEPTANCE_REQUIRED`. | DF13 para el identificador y el modelo del teléfono; flujos 07 y 08; documento 03, D11–D17. |
 | **Cuentas receptoras y cancelación** | Existen `GET /api/bank-accounts` (opcional, usa `isDefault: true` por defecto) y `POST /api/bills/{id}/cancel` (solo si nadie ha pagado). | No se requieren librerías extra; solo incluir ambos casos en los modelos JSON y en la pantalla de cuenta abierta. |
+| **Cierre y pagos por revisar** | `POST /api/bills/{id}/close` (solo si ya pagó alguien; estado `CLOSED` y `closedAt`) y `GET /api/payments/alerts`. | Sin librerías extra. Los `id` de avisos ya revisados se guardan en el teléfono (no son secretos; documento 03, D19 y D20). |
 
 ---
 
-## 2. Resumen de decisiones (DF1–DF12)
+## 2. Resumen de decisiones (DF1–DF13)
 
 Criterios de selección acordados: **sencillez**, **buena documentación**, **mantenimiento activo** y **sin vulnerabilidades conocidas ni dependencias infladas**.
 
@@ -66,6 +68,7 @@ Criterios de selección acordados: **sencillez**, **buena documentación**, **ma
 | **DF10** | Renderizado de QR CoDi | **Pendiente** | `pretty_qr_code` | `qr_flutter` / `qr_flutter_plus` |
 | **DF11** | Gráfico de pastel e íconos | **Pendiente** | `fl_chart` (`^1.3.x`) + `lucide_icons_flutter` | `CustomPainter` nativo (cero dependencias) |
 | **DF12** | Precisión monetaria en formularios | **Pendiente** | Enteros en centavos (`int`) nativos | Paquete `decimal` |
+| **DF13** | Identificador de instalación y modelo del teléfono | **Base (sí o sí)** | UUID v4 con `Random.secure()` en `flutter_secure_storage` + `device_info_plus` | MAC, IMEI o Android ID (descartados) |
 
 ---
 
@@ -90,6 +93,13 @@ Estas cuatro librerías están prácticamente fijadas por el contrato del backen
 - **Por qué es obligatoria:** El backend entrega montos numéricos (`1000.00`, `0`) que deben mostrarse siempre con 2 decimales y separador de miles (`$1,000.00 MXN`), además de fechas en UTC ISO 8601 que deben convertirse a hora local únicamente al mostrarlas (§3).
 - **Mantenimiento:** Paquete oficial del equipo de Dart (`dart.dev`), sin dependencias riesgosas.
 
+### DF13 · Identificador de instalación y modelo del teléfono (`device_info_plus`)
+- **Por qué es obligatoria:** desde el 10 de diciembre de 2026 el login manda `X-Device-Id` y `X-Device-Name` (guía 11, §5.8; documento 03, D11). Con eso el backend pausa solo el teléfono que se equivoca de contraseña y mantiene una sesión por teléfono.
+- **Identificador (`X-Device-Id`):** un UUID v4 creado **una sola vez** al primer arranque con `Random.secure()` (16 bytes aleatorios con los bits de versión y variante) y guardado en `flutter_secure_storage` (DF1). Se envía igual en cada login. Al desinstalar se pierde y se crea otro: es lo esperado.
+- **Modelo (`X-Device-Name`):** `device_info_plus` (familia `plus_plugins` de Flutter Community) da marca, modelo y versión de Android, por ejemplo `Samsung SM-A546E - Android 14`. Antes de enviarlo, quitar acentos y cualquier carácter fuera de ASCII imprimible y cortar a 100 caracteres: un encabezado con `ñ`, `·` o emojis hace que el servidor responda `400`.
+- **Descartados:** la **MAC** no sirve (Android 6+ devuelve `02:00:00:00:00:00` a las apps y Android 10+ usa una MAC aleatoria por red); el **IMEI** y el **Android ID** son identificadores persistentes del teléfono que Google Play restringe y que exigirían declararlos como datos sensibles. El identificador de instalación es menos invasivo y suficiente.
+- **Privacidad:** el backend guarda el modelo y solo un HMAC del identificador. El aviso de privacidad debe mencionarlo (documento 04, 2.10).
+
 ---
 
 ## 4. Decisiones técnicas por elegir
@@ -111,7 +121,7 @@ Estas cuatro librerías están prácticamente fijadas por el contrato del backen
 ### DF6 · Cliente HTTP y avisos en vivo (SSE)
 
 **El problema:** La app necesita hablar con dos tipos de endpoints del backend:
-1. **REST JSON** (`register`, `login`, `refresh`, `logout`, `me` (lectura y edición), `bank-accounts`, `bills` (crear, consultar y listar abiertas), `qr`, `cancel`), donde cualquier `401` sin `code` debe renovar la sesión **una sola vez en paralelo** (*single-flight lock*, porque usar dos veces el mismo `refreshToken` provoca que el backend revoque toda la sesión por sospecha de robo, §5.3).
+1. **REST JSON** (`register`, `login`, `refresh`, `logout`, `me` (lectura y edición), `bank-accounts`, `bills` (crear, consultar y listar abiertas), `qr`, `cancel`, `close`) y `payments/alerts`, donde cualquier `401` sin `code` debe renovar la sesión **una sola vez en paralelo** (*single-flight lock*, porque usar dos veces el mismo `refreshToken` provoca que el backend revoque toda la sesión por sospecha de robo, §5.3).
 2. **Server-Sent Events (`GET /api/bills/{billId}/events`)**, una conexión HTTP abierta que envía texto `event:` / `data:` línea por línea con encabezado `Authorization: Bearer <token>` (§7.1).
 
 | Opción | Oficial / Mantenimiento | Manejo de SSE en Android | Manejo del refresh `401` (single-flight) | Simplicidad |

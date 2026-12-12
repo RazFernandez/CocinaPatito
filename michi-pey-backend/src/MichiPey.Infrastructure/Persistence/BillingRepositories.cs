@@ -13,7 +13,7 @@ internal sealed class BillRepository(DbSession db) : IBillRepository
 {
     private const string BillColumns = """
         id, created_by_user_id, receiving_bank_account_id, currency_code, title, total_amount, split_method, status,
-        created_at, settled_at, cancelled_at
+        created_at, settled_at, cancelled_at, closed_at
         """;
 
     private const string InsertBill = """
@@ -66,7 +66,7 @@ internal sealed class BillRepository(DbSession db) : IBillRepository
 
     private const string UpdateBill = """
         UPDATE michipey.bill
-        SET status = @Status, settled_at = @SettledAt, cancelled_at = @CancelledAt, updated_at = now()
+        SET status = @Status, settled_at = @SettledAt, cancelled_at = @CancelledAt, closed_at = @ClosedAt, updated_at = now()
         WHERE id = @Id
         """;
 
@@ -137,6 +137,7 @@ internal sealed class BillRepository(DbSession db) : IBillRepository
             Status = Db.Text(bill.Status),
             bill.SettledAt,
             bill.CancelledAt,
+            bill.ClosedAt,
         }, db.Transaction, cancellationToken: cancellationToken));
 
         await db.Connection.ExecuteAsync(new CommandDefinition(UpdateParticipant, bill.Participants.Select(p => new
@@ -220,7 +221,7 @@ internal sealed class CodiQrAttemptRepository(DbSession db, FieldEncryptor encry
     private const string SelectDue = """
         SELECT a.id AS attempt_id, a.participant_id, p.bill_id
         FROM michipey.codi_qr_attempt a JOIN michipey.bill_participant p ON p.id = a.participant_id
-        WHERE (a.status = 'ACTIVE' OR (a.status = 'EXPIRED' AND a.expires_at > @ExpiredAfter))
+        WHERE a.status <> 'PAID' AND (a.status = 'ACTIVE' OR a.expires_at > @ExpiredAfter)
           AND (a.last_checked_at IS NULL OR a.last_checked_at <= @CheckedBefore)
         ORDER BY a.last_checked_at NULLS FIRST, a.issued_at
         LIMIT @Limit

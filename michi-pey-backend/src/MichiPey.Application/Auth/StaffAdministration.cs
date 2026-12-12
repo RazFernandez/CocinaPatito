@@ -3,17 +3,16 @@ using MichiPey.Domain.Common;
 
 namespace MichiPey.Application.Auth;
 
-/// <summary>Creates staff users (used by <c>MichiPey.Tools seed-staff</c>).</summary>
+/// <summary>Creates staff users and resets passwords (used by <c>MichiPey.Tools seed-staff</c> and <c>reset-password</c>).</summary>
 /// <param name="uow">Unit of work.</param>
 /// <param name="users">Staff users.</param>
+/// <param name="sessions">Sessions, closed when the password is reset.</param>
 /// <param name="hasher">Password hasher.</param>
 /// <param name="audit">Audit log.</param>
 /// <param name="clock">Clock.</param>
-public sealed class StaffAdministration(IUnitOfWork uow, IStaffUserRepository users, IPasswordHasher hasher, IAuditLog audit, TimeProvider clock)
+public sealed class StaffAdministration(
+    IUnitOfWork uow, IStaffUserRepository users, IStaffSessionRepository sessions, IPasswordHasher hasher, IAuditLog audit, TimeProvider clock)
 {
-    /// <summary>Version of the privacy notice accepted when the account is created (LFPDPPP).</summary>
-    public const string PrivacyNoticeVersion = StaffRules.PrivacyNoticeVersion;
-
     /// <summary>Minimum password length.</summary>
     public const int MinPasswordLength = StaffRules.MinPasswordLength;
 
@@ -33,13 +32,7 @@ public sealed class StaffAdministration(IUnitOfWork uow, IStaffUserRepository us
             throw new ArgumentException("The e-mail address is not valid.", nameof(email));
         }
 
-        if (!StaffRules.IsAcceptablePassword(password))
-        {
-            throw new ArgumentException(
-                $"The password needs {StaffRules.MinPasswordLength} to {StaffRules.MaxPasswordLength} characters, without line breaks or tabs.",
-                nameof(password));
-        }
-
+        EnsureAcceptable(password);
         var name = TextRules.Require(string.IsNullOrWhiteSpace(displayName) ? email.Split('@')[0] : displayName, 100, "display name");
 
         await uow.BeginAsync(cancellationToken);
@@ -50,10 +43,49 @@ public sealed class StaffAdministration(IUnitOfWork uow, IStaffUserRepository us
         }
 
         var user = new StaffUser(IdGenerator.New(clock), name, hasher.Hash(password), true);
-        await users.AddAsync(user, email, cancellationToken);
-        await users.AddPrivacyConsentAsync(user.Id, PrivacyNoticeVersion, clock.GetUtcNow(), null, cancellationToken);
+        // Created from the command line: the person accepts the terms in the app on their first login.
+        await users.AddAsync(user, email, null, cancellationToken);
         await audit.WriteAsync(new AuditEntry(null, "STAFF_CREATED", "staff_user", user.Id, null), cancellationToken);
         await uow.CommitAsync(cancellationToken);
         return true;
+    }
+
+    /// <summary>
+    /// Sets a new password for somebody who forgot it and closes the sessions on all their phones, so nobody stays
+    /// in with the old one. The app has no "forgot my password": an administrator runs this command.
+    /// </summary>
+    /// <param name="email">E-mail of the user.</param>
+    /// <param name="newPassword">New password, 12 to 128 characters.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>False when no active user has that e-mail.</returns>
+    /// <exception cref="ArgumentException">Password not acceptable.</exception>
+    public async Task<bool> ResetPasswordAsync(string email, string newPassword, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(email);
+        ArgumentNullException.ThrowIfNull(newPassword);
+        EnsureAcceptable(newPassword);
+
+        await uow.BeginAsync(cancellationToken);
+        if (await users.FindByEmailAsync(email, cancellationToken) is not { IsActive: true } user)
+        {
+            await uow.RollbackAsync(cancellationToken);
+            return false;
+        }
+
+        await users.UpdatePasswordHashAsync(user.Id, hasher.Hash(newPassword), cancellationToken);
+        await sessions.RevokeAllAsync(user.Id, clock.GetUtcNow(), cancellationToken);
+        await audit.WriteAsync(new AuditEntry(null, "PASSWORD_RESET", "staff_user", user.Id, null), cancellationToken);
+        await uow.CommitAsync(cancellationToken);
+        return true;
+    }
+
+    private static void EnsureAcceptable(string password)
+    {
+        if (!StaffRules.IsAcceptablePassword(password))
+        {
+            throw new ArgumentException(
+                $"The password needs {StaffRules.MinPasswordLength} to {StaffRules.MaxPasswordLength} characters, without line breaks or tabs.",
+                nameof(password));
+        }
     }
 }

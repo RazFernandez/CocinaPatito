@@ -52,12 +52,21 @@ builder.Services.AddAuthorizationBuilder()
     .SetFallbackPolicy(new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 
 // Brute-force protection for login and refresh: 5 attempts per minute per client IP (OWASP A07).
+// One limit per kind of request (decided 10-dec-2026), so renewing sessions never uses up the logins of a
+// restaurant whose phones share one Wi-Fi address. Wrong passwords are handled per phone by LoginLockPolicy.
 builder.Services.AddRateLimiter(limiter =>
 {
     limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    limiter.AddPolicy(Endpoints.LoginRateLimit, http => RateLimitPartition.GetFixedWindowLimiter(
-        http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-        _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    limiter.AddPolicy(Endpoints.LoginRateLimit, http => PerMinute(ClientAddress(http), 20));
+    limiter.AddPolicy(Endpoints.RegisterRateLimit, http => PerMinute(ClientAddress(http), 5));
+    limiter.AddPolicy(Endpoints.RefreshRateLimit, http => PerMinute(ClientAddress(http), 60));
+    limiter.AddPolicy(Endpoints.ProfileRateLimit, http => PerMinute(
+        http.User.FindFirst(Microsoft.IdentityModel.JsonWebTokens.JwtRegisteredClaimNames.Sub)?.Value is { } sub ? "user:" + sub : ClientAddress(http), 10));
+
+    static string ClientAddress(HttpContext http) => "ip:" + (http.Connection.RemoteIpAddress?.ToString() ?? "unknown");
+
+    static RateLimitPartition<string> PerMinute(string key, int permits) => RateLimitPartition.GetFixedWindowLimiter(
+        key, _ => new FixedWindowRateLimiterOptions { PermitLimit = permits, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 });
 });
 
 // Client address and scheme from the reverse proxy. Locally ngrok runs inside the same container, so only
@@ -84,7 +93,7 @@ if (cors.AllowedOrigins.Count > 0)
     builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
         .WithOrigins([.. cors.AllowedOrigins])
         .WithMethods(HttpMethods.Get, HttpMethods.Post, HttpMethods.Patch)
-        .WithHeaders("Authorization", "Content-Type")
+        .WithHeaders("Authorization", "Content-Type", Endpoints.DeviceIdHeader, Endpoints.DeviceNameHeader)
         .WithExposedHeaders("Location", "Retry-After")));
 }
 

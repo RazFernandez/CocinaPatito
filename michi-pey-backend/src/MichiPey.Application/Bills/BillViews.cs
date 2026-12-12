@@ -7,7 +7,7 @@ namespace MichiPey.Application.Bills;
 /// <summary>Read model of a bill returned by the API and pushed over SSE.</summary>
 /// <param name="Id">Bill identifier.</param>
 /// <param name="Title">Title.</param>
-/// <param name="Status">OPEN, SETTLED or CANCELLED.</param>
+/// <param name="Status">OPEN, SETTLED, CANCELLED or CLOSED.</param>
 /// <param name="CurrencyCode">Currency.</param>
 /// <param name="TotalAmount">Total.</param>
 /// <param name="PaidAmount">Sum of paid shares.</param>
@@ -16,11 +16,12 @@ namespace MichiPey.Application.Bills;
 /// <param name="CreatedAt">Creation time.</param>
 /// <param name="SettledAt">Settlement time.</param>
 /// <param name="CancelledAt">Cancellation time.</param>
+/// <param name="ClosedAt">When the staff closed it with somebody still pending.</param>
 /// <param name="Participants">Participants by position.</param>
 public sealed record BillView(
     Guid Id, string Title, string Status, string CurrencyCode, decimal TotalAmount, decimal PaidAmount, decimal PendingAmount,
     string SplitMethod, DateTimeOffset CreatedAt, DateTimeOffset? SettledAt, DateTimeOffset? CancelledAt,
-    IReadOnlyList<ParticipantView> Participants);
+    DateTimeOffset? ClosedAt, IReadOnlyList<ParticipantView> Participants);
 
 /// <summary>A participant in <see cref="BillView"/>.</summary>
 /// <param name="Id">Participant identifier.</param>
@@ -82,7 +83,8 @@ public static class BillViewBuilder
 
         return new BillView(
             bill.Id, bill.Title, ToWire(bill.Status), bill.CurrencyCode, bill.TotalAmount, bill.PaidAmount, bill.TotalAmount - bill.PaidAmount,
-            bill.SplitMethod.ToString().ToUpperInvariant(), bill.CreatedAt, bill.SettledAt, bill.CancelledAt, participants);
+            bill.SplitMethod.ToString().ToUpperInvariant(), bill.CreatedAt, bill.SettledAt, bill.CancelledAt, bill.ClosedAt,
+            participants);
     }
 
     /// <summary>Read model of an active attempt.</summary>

@@ -2,12 +2,12 @@
 
 > **Propósito de este documento:** Dar al equipo de backend visibilidad completa de todos los endpoints, operaciones CRUD, protocolos y ajustes que necesita el frontend de **MichiPey** (Flutter, Android primero) para conectar los 5 flujos definidos en los wireframes de alta fidelidad con el backend real.
 
-**Fecha:** 9 de diciembre de 2026 (homologado con lo implementado el 10 de diciembre de 2026)  
+**Fecha:** 9 de diciembre de 2026 (actualizado el 12 de diciembre de 2026 con D19–D25 del documento 03; homologado con lo implementado el 10 de diciembre de 2026; segunda actualización el mismo día: términos como bandera, sesiones por teléfono, pausa por contraseñas incorrectas y límites separados, documento 03, D11–D18)  
 **Estado:** ✅ **Implementado en el backend.** Los 4 endpoints de este documento ya existen. Este documento refleja el contrato final; el detalle de qué cambió respecto a la propuesta original está en [`03-diferencias-contrato-front-back.md`](03-diferencias-contrato-front-back.md). Ante cualquier duda manda la guía 11 del backend.  
 **Fuentes contrastadas:**
 - Contrato actual del backend: `michi-pey-backend/docs/11-consumo-api-frontend.md`
 - Diseño y esquema de base de datos del backend: `michi-pey-backend/docs/diseno-backend-2026-11-28.pdf` y `04-database-uml.md`
-- Wireframes de alta fidelidad del frontend: `michi-pey-app/docs/high-fidelity-wireframes/` (Flujos `01` a `05`)
+- Wireframes de alta fidelidad del frontend: `michi-pey-app/docs/high-fidelity-wireframes/` (Flujos `01` a `08`)
 
 ---
 
@@ -45,7 +45,7 @@ El frontend **no requiere cambiar la arquitectura del backend** ni introducir te
 | Dimensión | Requerimiento del frontend | Justificación |
 |---|---|---|
 | **Estilo principal** | **REST sobre HTTPS + JSON (`camelCase`, UTF-8)** | Suficiente, simple y alineado al 100% con los Minimal APIs actuales de `MichiPey.Api`. No se requiere GraphQL ni gRPC. |
-| **Tiempo real** | **SSE (`Server-Sent Events`, `text/event-stream`)** | El canal `GET /api/bills/{billId}/events` ya implementado cubre todas las transiciones en vivo (`SNAPSHOT`, `QR_ISSUED`, `PARTICIPANT_PAID`, `QR_EXPIRED`, `PAYMENT_FLAGGED`, `BILL_SETTLED`, `BILL_CANCELLED`; lista completa en la guía 11, §7.2). No se requieren WebSockets, SignalR ni notificaciones *push*. |
+| **Tiempo real** | **SSE (`Server-Sent Events`, `text/event-stream`)** | El canal `GET /api/bills/{billId}/events` ya implementado cubre todas las transiciones en vivo (`SNAPSHOT`, `QR_ISSUED`, `PARTICIPANT_PAID`, `QR_EXPIRED`, `PAYMENT_FLAGGED`, `BILL_SETTLED`, `BILL_CLOSED`, `BILL_CANCELLED`; lista completa en la guía 11, §7.2). No se requieren WebSockets, SignalR ni notificaciones *push*. |
 | **Autenticación** | **JWT Bearer (15 min) + Refresh Token rotativo (7 días)** | Mismo contrato de §5 de `11-consumo-api-frontend.md`. |
 | **Errores** | **RFC 9457 (`application/problem+json`)** | El frontend decide mensajes de UI únicamente por `status` HTTP y `code` de negocio (nunca por `title`). |
 | **Validación de cuerpos** | Estricta (`400` en campos desconocidos; `422` con el `code` del campo si falta uno) | Se mantiene igual; el frontend enviará únicamente los campos documentados en cada contrato. |
@@ -72,6 +72,8 @@ Tabla consolidada de **todas** las operaciones que consumirá la app Flutter:
 | **Cuentas (Bills)** | **Read (Detail)** | REST JSON | `GET /api/bills/{billId}` | Sí | ✅ Listo | Respaldo al volver de segundo plano o si cae SSE |
 | **Cuentas (Bills)** | **Read (List)** | REST JSON | `GET /api/bills?status=OPEN` | Sí | ✅ Listo | Arranque de app: retomar cuenta abierta tras cierre inesperado |
 | **Cuentas (Bills)** | Action (Delete lógico) | REST JSON | `POST /api/bills/{billId}/cancel` | Sí | ✅ Listo | Cancelar cuenta abierta sin pagos |
+| **Cuentas (Bills)** | Action (cerrar con pendientes) | REST JSON | `POST /api/bills/{billId}/close` | Sí | ✅ Listo (documento 03, D19) | Flujo 06 (`6.8–6.9`) |
+| **Pagos** | Read (List) | REST JSON | `GET /api/payments/alerts` | Sí | ✅ Listo (documento 03, D20) | Flujo 06 (`6.10–6.12`) |
 | **Cuentas (Bills)** | **Stream (Read live)** | **SSE** | `GET /api/bills/{billId}/events` | Sí | ✅ Listo | Flujo 02 (`2.6–2.12`) y Flujo 03 (`3.6`) |
 | **QR CoDi** | **Create** (reemplaza activo) | REST JSON | `POST /api/bills/{billId}/participants/{participantId}/qr` | Sí | ✅ Listo | Flujo 02 (`2.6`, `2.10`, `2.12`) y Flujo 03 (`3.6`) |
 
@@ -90,7 +92,7 @@ Esta sección ya refleja **el contrato implementado** (`camelCase`, RFC 9457, re
 **Cuándo se llama:** Al presionar `Siguiente` en la pantalla `1.7` (Términos y Condiciones aceptados) del Flujo 01.
 
 - **Autenticación:** Sin `Authorization`.
-- **Límite de intentos:** 5 peticiones por minuto por IP, **compartidas** entre registro, login, refresh y `PATCH /api/auth/me` (documento 03, sección 4).
+- **Límites por minuto (separados):** login 20, registro 5 y refresh 60 por IP; `PATCH /api/auth/me` y `POST /api/auth/me/terms` 10 por usuario (documento 03, D17). Además, 5 contraseñas incorrectas desde un teléfono lo pausan 5 minutos (D13).
 
 #### Petición (`Content-Type: application/json`)
 
@@ -110,7 +112,7 @@ Esta sección ya refleja **el contrato implementado** (`camelCase`, RFC 9457, re
 | `password` | texto | Sí | **De 12 a 128 caracteres** (regla vigente del backend, confirmada el 10 de diciembre de 2026). **No acepta saltos de línea, tabuladores ni otros caracteres de control.** Espacios, símbolos, acentos y emojis sí se aceptan; no se recortan espacios y no se exigen mayúsculas, números ni símbolos. Se guarda con `Argon2id` en `staff_user.password_hash`. |
 | `acceptedTerms` | booleano | Sí | Debe ser `true`. Si es `false`, rechazar con `422`. |
 
-> **Sin `termsVersion`:** la propuesta original lo enviaba desde la app. El backend asigna la versión vigente del aviso (hoy `2026-11`) y la guarda en `privacy_consent.notice_version`; si la app manda `termsVersion`, responde `400` por campo desconocido (documento 03, D1).
+> **Sin `termsVersion`:** la propuesta original lo enviaba desde la app. Ya no hay versión del aviso: registrarse deja `staff_user.terms_accepted = true` con su fecha; si la app manda `termsVersion`, responde `400` por campo desconocido (documento 03, D1 y D12).
 
 #### Respuesta exitosa (`201 Created`, encabezado `Location: /api/auth/me`)
 
@@ -122,19 +124,19 @@ Esta sección ya refleja **el contrato implementado** (`camelCase`, RFC 9457, re
 }
 ```
 
-> **Comportamiento esperado:** En una sola transacción inserta `staff_user` (`status = 'ACTIVE'`), `privacy_consent` (`notice_version`, `accepted_at = now()`, `ip_hash`) y `audit_log`. No necesita devolver tokens automáticamente porque la pantalla `1.8` (`¡Cuenta creada con éxito!`) redirige a Login (`1.10`).
+> **Comportamiento esperado:** En una sola transacción inserta `staff_user` (`status = 'ACTIVE'`, `terms_accepted = true`, `terms_accepted_at = now()`), `privacy_consent` (`accepted_at = now()`, `ip_hash`) y `audit_log`. No necesita devolver tokens automáticamente porque la pantalla `1.8` (`¡Cuenta creada con éxito!`) redirige a Login (`1.10`).
 
 #### Errores esperados (RFC 9457)
 
 | HTTP | `code` | Cuándo |
 |---|---|---|
 | `400` | (ninguno) o `INVALID_REQUEST` | JSON mal formado o campos desconocidos |
-| `409` | `EMAIL_ALREADY_IN_USE` | Ya existe un usuario con ese `email_hash`, activo o desactivado (documento 03, D8) |
+| `409` | `EMAIL_ALREADY_IN_USE` | Ya existe un usuario con ese `email_hash`, activo o desactivado (documento 03, D8). La app muestra un **mensaje genérico** (D14) |
 | `422` | `INVALID_EMAIL` | Formato de correo inválido o falta el correo |
 | `422` | `WEAK_PASSWORD` | La contraseña tiene menos de 12 o más de 128 caracteres, o trae saltos de línea o tabuladores |
 | `422` | `INVALID_TEXT` | `displayName` vacío o mayor a 80 caracteres |
 | `422` | `TERMS_NOT_ACCEPTED` | `acceptedTerms` es `false` o no viene |
-| `429` | (ninguno) | Demasiados intentos desde la misma IP |
+| `429` | (ninguno) | Más de 5 registros por minuto desde la misma IP |
 
 ---
 
@@ -219,11 +221,13 @@ Devuelve el perfil actualizado (mismo formato que `GET /api/auth/me`):
 |---|---|---|
 | `400` | (ninguno) o `INVALID_REQUEST` | Cuerpo vacío (sin ningún campo editable) o campo desconocido |
 | `401` | (ninguno) | Token ausente, inválido o vencido |
-| `409` | `EMAIL_ALREADY_IN_USE` | El nuevo correo ya pertenece a otro usuario |
+| `403` | `TERMS_ACCEPTANCE_REQUIRED` | El usuario no ha aceptado los términos (D12) |
+| `409` | `EMAIL_ALREADY_IN_USE` | El nuevo correo ya pertenece a otro usuario; mensaje genérico (D14) |
+| `422` | `EMAIL_UNCHANGED` | El correo nuevo es el mismo que el actual: "La acción no es posible" (D15) |
 | `422` | `INVALID_EMAIL` | Formato de correo inválido |
 | `422` | `INVALID_TEXT` | `displayName` vacío o mayor a 80 caracteres |
 | `422` | `INVALID_CURRENT_PASSWORD` | Cambia `email` y `currentPassword` falta o es incorrecta |
-| `429` | (ninguno) | Demasiados intentos desde la misma IP |
+| `429` | (ninguno) | Más de 10 cambios por minuto del mismo usuario |
 
 ---
 
@@ -243,11 +247,11 @@ Los endpoints de cobro documentados en `11-consumo-api-frontend.md` **no cambiar
 
 1. **Campo obligatorio `title` en `POST /api/bills`:**
    - El backend exige `title` (1 a 80 caracteres).
-   - En los wireframes `02` y `03` el flujo prioriza velocidad y no pide capturar un nombre de mesa obligatorio en pantalla.
-   - **Solución sin tocar el backend:** El frontend generará automáticamente un título descriptivo breve (por ejemplo, `"Cuenta 14:28 · 4 personas"`) al enviar `POST /api/bills`. Si más adelante quieren agregar un campo opcional de mesa/referencia en UI, ya encaja directo.
+   - Los wireframes `02` y `03` piden el campo **opcional** "Mesa o referencia" (`2.4`, `2.5`, `3.2`; también aplica en `2.16–2.18`).
+   - Si queda vacío, el frontend manda `"Cobro de las HH:mm"` con la hora local (documento 03, D18). Quien paga ve ese nombre en su banco.
 2. **Cuenta bancaria receptora (`GET /api/bank-accounts`):**
    - El frontend no necesita mostrar selector de banco en el MVP (los wireframes entran directo a `Cobrar con CoDi` desde Home).
-   - Al omitir `bankAccountId` en `POST /api/bills`, el backend ya usa automáticamente la cuenta con `isDefault: true` (§6.1). Solo se requiere asegurar que en local y Railway exista una cuenta bancaria activa marcada como `isDefault: true` (comando `seed-bank-account`; pendiente de confirmar en Railway, documento 03, sección 5).
+   - Al omitir `bankAccountId` en `POST /api/bills`, el backend ya usa automáticamente la cuenta con `isDefault: true` (§6.1). Solo se requiere asegurar que en local y Railway exista una cuenta bancaria activa marcada como `isDefault: true` (comando `seed-bank-account`; en Railway lo hace el manual 10 al instalar desde cero; todavía no se ha corrido, documento 03, sección 5).
 
 ---
 
@@ -259,17 +263,24 @@ Referencia rápida para el equipo de backend sobre cuándo dispara cada petició
 |---|---|---|
 | **Arranque de app** | Splash / validación de sesión guardada | `GET /api/auth/me` (y `POST /api/auth/refresh` si da `401`) |
 | **Arranque de app** | Retomar un cobro abierto | `GET /api/bills?status=OPEN` → `GET /api/bills/{id}` + SSE |
-| **01 · Login y Registro** | `1.1–1.2` Presionar `Iniciar sesión` | `POST /api/auth/login` |
+| **01 · Login y Registro** | `1.1–1.2` Presionar `Iniciar sesión` | `POST /api/auth/login` con `X-Device-Id` y `X-Device-Name` → `GET /api/auth/me` |
 | **01 · Login y Registro** | `1.7` Aceptar términos y presionar `Siguiente` | `POST /api/auth/register` |
 | **02 · Cobro Equitativo** | `2.5` / `2.16` Presionar `Generar cobro` | `POST /api/bills` (`splitMethod: "EQUAL"`) → luego abre `GET /api/bills/{id}/events` (SSE) |
-| **02 · Cobro Equitativo** | `2.6` Mostrar QR de Persona N / `2.10` `Regenerar QR` / `2.11` `Reintentar` | `POST /api/bills/{id}/participants/{participantId}/qr` |
-| **02 · Cobro Equitativo** | `2.7–2.9` Validando pago → Pago recibido → Cuenta cerrada | Eventos SSE `PARTICIPANT_PAID`, `QR_EXPIRED`, `BILL_SETTLED`, `PAYMENT_FLAGGED` (respaldo: `GET /api/bills/{id}`) |
+| **02 · Cobro Equitativo** | `2.6` Mostrar QR de Persona N / `2.10` `Generar nuevo QR` / `2.11` `Reintentar` con la misma persona (`2.12` si faltan segundos; `2.7` si Pey no crea el QR) | `POST /api/bills/{id}/participants/{participantId}/qr` |
+| **02 · Cobro Equitativo** | `2.8–2.9` Pago recibido → Cuenta pagada (no existe "Validando pago": documento 03, D22) | Eventos SSE `PARTICIPANT_PAID`, `QR_EXPIRED`, `BILL_SETTLED`, `PAYMENT_FLAGGED` (respaldo: `GET /api/bills/{id}`) |
 | **02 · Cobro Equitativo** | Cancelar cuenta abierta (sin pagos) | `POST /api/bills/{id}/cancel` |
 | **03 · Cobro Personalizado** | `3.4` Cuenta cuadrada → `Generar cobro` | `POST /api/bills` (`splitMethod: "CUSTOM"`) → luego abre SSE + emite QR por persona |
 | **04 · Pantallas `?`** | `4.1–4.5` Ayuda contextual | **Ninguno** (contenido estático local alineado a reglas §4.2 del backend) |
 | **05 · Configuración** | `5.2` Abrir pantalla de Configuración | `GET /api/auth/me` (incluye `email`) |
 | **05 · Configuración** | `5.3` Guardar nombre / `5.4` Guardar correo (con contraseña actual) | `PATCH /api/auth/me` |
-| **05 · Configuración** | `5.6` Confirmar `Salir` (Cerrar sesión) | `POST /api/auth/logout` |
+| **05 · Configuración** | `5.6` Confirmar `Salir` (Cerrar sesión) | `POST /api/auth/logout` (cierra solo este teléfono) |
+| **06 · Retomar cobros** | `6.1–6.3` Aviso en inicio, lista y detalle | `GET /api/bills?status=OPEN` → `GET /api/bills/{id}` + SSE |
+| **06 · Retomar cobros** | `6.4` QR nuevo / `6.5` Cancelar sin pagos | `POST .../participants/{participantId}/qr` / `POST /api/bills/{id}/cancel` |
+| **06 · Retomar cobros** | `6.8–6.9` Cerrar con pendientes | `POST /api/bills/{id}/close` (`409 BILL_HAS_NO_PAYMENTS` si nadie ha pagado) |
+| **06 · Retomar cobros** | `6.10–6.12` Pagos por revisar | `GET /api/payments/alerts` al mostrar el inicio, al volver a la app y con `PAYMENT_FLAGGED` |
+| **07 · Avisos de cuenta** | `7.1–7.8` Registro y cambio de correo | `POST /api/auth/register` / `PATCH /api/auth/me` (`409`, `422 EMAIL_UNCHANGED`, `422 INVALID_CURRENT_PASSWORD`) |
+| **07 · Avisos de cuenta** | `7.9–7.12` Login fallido, pausa y sesión terminada | `POST /api/auth/login` (`401`, `429 LOGIN_TEMPORARILY_LOCKED`) / `POST /api/auth/refresh` (`401`) |
+| **08 · Términos** | `8.1–8.8` Pantalla bloqueante | `GET /api/auth/me` (`termsAccepted`) → `POST /api/auth/me/terms`; cualquier `403 TERMS_ACCEPTANCE_REQUIRED` regresa aquí |
 
 ---
 
@@ -279,5 +290,5 @@ Los 4 puntos que se dejaron abiertos quedaron resueltos el 10 de diciembre de 20
 
 1. **Regla de registro abierto vs. D9/D10 ("un solo negocio por instalación"):** ✅ **Resuelto:** registro **abierto**, sin código de invitación; cada registro crea un `staff_user` activo de la misma instalación. Para que un usuario nuevo no vea las cuentas de los demás, **cada usuario solo ve y opera las cuentas que él creó** (documento 03, D6).
 2. **Política mínima de contraseña en `POST /api/auth/register`:** ✅ **Resuelto (10 de diciembre de 2026):** de 12 a 128 caracteres, sin saltos de línea ni tabuladores, sin otras reglas de composición y sin recortar espacios. El formulario de Flutter (`1.5`) debe validar exactamente eso antes de enviar; si no coincide, el backend responde `422 WEAK_PASSWORD`.
-3. **Versión de términos (`termsVersion` / `privacy_consent.notice_version`):** ✅ **Resuelto:** la asigna el backend (hoy `2026-11`); la app no envía `termsVersion` (documento 03, D1).
+3. **Versión de términos (`termsVersion` / `privacy_consent.notice_version`):** ✅ **Resuelto y reemplazado (10 de diciembre de 2026):** ya no hay versión; la cuenta tiene la bandera `termsAccepted` y el backend bloquea con `403` hasta aceptarlos (documento 03, D12). La app no envía `termsVersion`.
 4. **Cambio de correo en `PATCH /api/auth/me`:** ✅ **Resuelto:** ambas cosas. La sesión actual sigue viva y se revocan los `refresh_token` de los demás dispositivos. Además, cambiar el correo pide `currentPassword` (documento 03, D3 y D4).

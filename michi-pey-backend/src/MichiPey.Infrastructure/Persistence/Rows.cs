@@ -22,6 +22,7 @@ internal sealed class BillRow
     public DateTime CreatedAt { get; set; }
     public DateTime? SettledAt { get; set; }
     public DateTime? CancelledAt { get; set; }
+    public DateTime? ClosedAt { get; set; }
 }
 
 internal sealed class BillSummaryRow
@@ -36,6 +37,18 @@ internal sealed class BillSummaryRow
     public decimal PaidAmount { get; set; }
     public int ParticipantCount { get; set; }
     public int PaidCount { get; set; }
+}
+
+internal sealed class PaymentAlertRow
+{
+    public Guid Id { get; set; }
+    public Guid BillId { get; set; }
+    public string BillTitle { get; set; } = string.Empty;
+    public string ParticipantLabel { get; set; } = string.Empty;
+    public string Reason { get; set; } = string.Empty;
+    public decimal AmountPaid { get; set; }
+    public decimal AmountExpected { get; set; }
+    public DateTime PaidAt { get; set; }
 }
 
 internal sealed class ParticipantRow
@@ -115,6 +128,15 @@ internal sealed class StaffProfileRow
     public string DisplayName { get; set; } = string.Empty;
     public byte[] EmailEncrypted { get; set; } = [];
     public short EncryptionKeyVersion { get; set; }
+    public bool TermsAccepted { get; set; }
+}
+
+internal sealed class LoginFailureStatsRow
+{
+    public int DeviceFailures { get; set; }
+    public DateTime? DeviceLastFailure { get; set; }
+    public int EmailFailures { get; set; }
+    public DateTime? EmailLastFailure { get; set; }
 }
 
 internal sealed class RefreshTokenRow
@@ -125,9 +147,11 @@ internal sealed class RefreshTokenRow
     public DateTime IssuedAt { get; set; }
     public DateTime ExpiresAt { get; set; }
     public DateTime? RevokedAt { get; set; }
+    public Guid? SessionId { get; set; }
+    public Guid? ReplacedById { get; set; }
 
     public RefreshTokenRecord ToModel() =>
-        new(Id, StaffUserId, TokenHash, Db.Utc(IssuedAt), Db.Utc(ExpiresAt), Db.Utc(RevokedAt));
+        new(Id, StaffUserId, TokenHash, Db.Utc(IssuedAt), Db.Utc(ExpiresAt), Db.Utc(RevokedAt), SessionId, ReplacedById);
 }
 
 /// <summary>Conversions between database values and domain types.</summary>
@@ -151,12 +175,14 @@ internal static class Db
         UnexpectedPaymentReason.Overpaid => "OVERPAID",
         UnexpectedPaymentReason.AlreadyPaid => "ALREADY_PAID",
         UnexpectedPaymentReason.BillCancelled => "BILL_CANCELLED",
+        UnexpectedPaymentReason.BillClosed => "BILL_CLOSED",
         _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, null),
     };
 
     public static Bill ToBill(BillRow row, IEnumerable<ParticipantRow> participants) => Bill.Rehydrate(
         new BillState(row.Id, row.CreatedByUserId, row.ReceivingBankAccountId, row.CurrencyCode.Trim(), row.Title, row.TotalAmount,
-            Parse<SplitMethod>(row.SplitMethod), Parse<BillStatus>(row.Status), Utc(row.CreatedAt), Utc(row.SettledAt), Utc(row.CancelledAt)),
+            Parse<SplitMethod>(row.SplitMethod), Parse<BillStatus>(row.Status), Utc(row.CreatedAt), Utc(row.SettledAt), Utc(row.CancelledAt),
+            Utc(row.ClosedAt)),
         participants.Select(p => BillParticipant.Rehydrate(p.Id, p.Position, p.Label, p.ShareAmount, Parse<ParticipantStatus>(p.Status), Utc(p.PaidAt))));
 
     public static CodiQrAttempt ToAttempt(AttemptRow row, string? qrString) => CodiQrAttempt.Rehydrate(new CodiQrAttemptState(

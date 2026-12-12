@@ -179,7 +179,7 @@ Después, el recorrido con la API:
 
 Los comandos exactos y todos los casos están en la [guía de pruebas manuales](09-guia-pruebas-manuales.md).
 
-Si el webhook no llega, el Worker consulta a Pey cada 60 s mientras el QR está activo y hasta 5 min después de vencer, y registra el pago por conciliación.
+Si el webhook no llega, el Worker consulta a Pey cada 60 s mientras el QR está activo y hasta 5 min después de vencer, y registra el pago por conciliación. Hace lo mismo con los QR reemplazados o cancelados, porque Pey no puede anular un código y alguien todavía podría pagarlo.
 
 ## D32 · Pruebas
 

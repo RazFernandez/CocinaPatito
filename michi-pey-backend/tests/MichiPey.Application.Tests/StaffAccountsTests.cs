@@ -88,7 +88,7 @@ public sealed class StaffAccountsTests
 
     private readonly Fixture _f = new();
     private readonly IStaffUserRepository _users = Substitute.For<IStaffUserRepository>();
-    private readonly IRefreshTokenRepository _tokens = Substitute.For<IRefreshTokenRepository>();
+    private readonly IStaffSessionRepository _sessions = Substitute.For<IStaffSessionRepository>();
     private readonly IPasswordHasher _hasher = Substitute.For<IPasswordHasher>();
     private readonly StaffUser _user = new(Guid.CreateVersion7(), "Cocina Patito", "$argon2id$...", true);
 
@@ -97,24 +97,26 @@ public sealed class StaffAccountsTests
         _hasher.Hash(Arg.Any<string>()).Returns("$argon2id$new");
         _hasher.Verify(Password, _user.PasswordHash).Returns(true);
         _users.GetAsync(_user.Id, Arg.Any<CancellationToken>()).Returns(_user);
-        _users.GetProfileAsync(_user.Id, Arg.Any<CancellationToken>()).Returns(new StaffProfile(_user.Id, "Cocina Patito", "caja@cocinapatito.mx"));
+        _users.GetProfileAsync(_user.Id, Arg.Any<CancellationToken>()).Returns(new StaffProfile(_user.Id, "Cocina Patito", "caja@cocinapatito.mx", true));
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private StaffAccounts Service() => new(_f.Uow, _users, _tokens, _hasher, _f.Audit, _f.Clock);
+    private StaffAccounts Service() => new(_f.Uow, _users, _sessions, _hasher, _f.Audit, _f.Clock);
 
     [Fact]
-    public async Task Register_creates_an_active_user_with_consent_and_audit_in_one_transaction()
+    public async Task Register_creates_an_active_user_with_terms_accepted_consent_and_audit_in_one_transaction()
     {
         var profile = await Service().RegisterAsync(
             new RegisterStaffCommand(" Cocina Patito ", "Caja@CocinaPatito.mx", Password, true, "203.0.113.9"), Ct);
 
         profile.DisplayName.ShouldBe("Cocina Patito");
         profile.Email.ShouldBe("caja@cocinapatito.mx");
+        profile.TermsAccepted.ShouldBeTrue();
         await _users.Received(1).AddAsync(
-            Arg.Is<StaffUser>(u => u.Id == profile.Id && u.IsActive && u.PasswordHash == "$argon2id$new"), "caja@cocinapatito.mx", Arg.Any<CancellationToken>());
-        await _users.Received(1).AddPrivacyConsentAsync(profile.Id, StaffRules.PrivacyNoticeVersion, Fixture.Start, "203.0.113.9", Arg.Any<CancellationToken>());
+            Arg.Is<StaffUser>(u => u.Id == profile.Id && u.IsActive && u.PasswordHash == "$argon2id$new"), "caja@cocinapatito.mx",
+            Fixture.Start, Arg.Any<CancellationToken>());
+        await _users.Received(1).AddPrivacyConsentAsync(profile.Id, Fixture.Start, "203.0.113.9", Arg.Any<CancellationToken>());
         await _f.Audit.Received(1).WriteAsync(Arg.Is<AuditEntry>(a => a.Action == "STAFF_REGISTERED" && a.EntityId == profile.Id), Arg.Any<CancellationToken>());
         await _f.Uow.Received(1).CommitAsync(Arg.Any<CancellationToken>());
     }
@@ -126,7 +128,7 @@ public sealed class StaffAccountsTests
             Service().RegisterAsync(new RegisterStaffCommand("Cocina", "caja@example.com", Password, false, null), Ct));
 
         error.Code.ShouldBe(DomainErrors.TermsNotAccepted);
-        await _users.DidNotReceiveWithAnyArgs().AddAsync(default!, default!, Ct);
+        await _users.DidNotReceiveWithAnyArgs().AddAsync(default!, default!, default, Ct);
     }
 
     [Fact]
@@ -148,7 +150,7 @@ public sealed class StaffAccountsTests
             Service().RegisterAsync(new RegisterStaffCommand("Otra", "caja@cocinapatito.mx", Password, true, null), Ct));
 
         error.Code.ShouldBe(DomainErrors.EmailAlreadyInUse);
-        await _users.DidNotReceiveWithAnyArgs().AddAsync(default!, default!, Ct);
+        await _users.DidNotReceiveWithAnyArgs().AddAsync(default!, default!, default, Ct);
         await _f.Uow.DidNotReceiveWithAnyArgs().CommitAsync(Ct);
     }
 
@@ -161,7 +163,7 @@ public sealed class StaffAccountsTests
         profile!.DisplayName.ShouldBe("Cocina Patito CDMX");
         profile.Email.ShouldBe("caja@cocinapatito.mx");
         await _users.Received(1).UpdateDisplayNameAsync(_user.Id, "Cocina Patito CDMX", Arg.Any<CancellationToken>());
-        await _tokens.DidNotReceiveWithAnyArgs().RevokeAllExceptAsync(default, default, default, Ct);
+        await _sessions.DidNotReceiveWithAnyArgs().RevokeAllExceptAsync(default, default, default, Ct);
         await _f.Audit.Received(1).WriteAsync(
             Arg.Is<AuditEntry>(a => a.Action == "PROFILE_UPDATED" && a.Details!["fields"] == "displayName"), Arg.Any<CancellationToken>());
     }
@@ -187,7 +189,7 @@ public sealed class StaffAccountsTests
 
         profile!.Email.ShouldBe("hola@cocinapatito.mx");
         await _users.Received(1).UpdateEmailAsync(_user.Id, "hola@cocinapatito.mx", Arg.Any<CancellationToken>());
-        await _tokens.Received(1).RevokeAllExceptAsync(_user.Id, session, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+        await _sessions.Received(1).RevokeAllExceptAsync(_user.Id, session, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
         await _f.Audit.Received(1).WriteAsync(
             Arg.Is<AuditEntry>(a => a.Details!["fields"] == "email" && !a.Details.Values.Any(v => v.Contains('@'))), Arg.Any<CancellationToken>());
     }
@@ -197,7 +199,7 @@ public sealed class StaffAccountsTests
     {
         await Service().UpdateProfileAsync(new UpdateProfileCommand(_user.Id, null, null, "hola@cocinapatito.mx", Password, null), Ct);
 
-        await _tokens.Received(1).RevokeAllAsync(_user.Id, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+        await _sessions.Received(1).RevokeAllAsync(_user.Id, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -212,15 +214,51 @@ public sealed class StaffAccountsTests
         await _users.DidNotReceiveWithAnyArgs().UpdateEmailAsync(default, default!, Ct);
     }
 
-    [Fact]
-    public async Task Same_email_in_other_case_is_not_a_change()
+    [Theory]
+    [InlineData("caja@cocinapatito.mx")]
+    [InlineData(" CAJA@cocinapatito.mx ")]
+    public async Task Changing_to_the_current_email_is_not_possible(string email)
     {
-        var profile = await Service().UpdateProfileAsync(
-            new UpdateProfileCommand(_user.Id, null, null, "CAJA@cocinapatito.mx", null, null), Ct);
+        var error = await Should.ThrowAsync<DomainException>(() => Service().UpdateProfileAsync(
+            new UpdateProfileCommand(_user.Id, null, "Otro nombre", email, Password, null), Ct));
 
-        profile!.Email.ShouldBe("caja@cocinapatito.mx");
+        error.Code.ShouldBe(DomainErrors.EmailUnchanged);
         _hasher.DidNotReceiveWithAnyArgs().Verify(default!, default!);
+        await _users.DidNotReceiveWithAnyArgs().UpdateDisplayNameAsync(default, default!, Ct);
         await _f.Uow.DidNotReceiveWithAnyArgs().CommitAsync(Ct);
+    }
+
+    [Fact]
+    public async Task Accepting_the_terms_sets_the_flag_and_records_the_consent_once()
+    {
+        _users.AcceptTermsAsync(_user.Id, Fixture.Start, Arg.Any<CancellationToken>()).Returns(true);
+
+        var profile = await Service().AcceptTermsAsync(_user.Id, true, "203.0.113.9", Ct);
+
+        profile.ShouldNotBeNull();
+        await _users.Received(1).AddPrivacyConsentAsync(_user.Id, Fixture.Start, "203.0.113.9", Arg.Any<CancellationToken>());
+        await _f.Audit.Received(1).WriteAsync(Arg.Is<AuditEntry>(a => a.Action == "TERMS_ACCEPTED"), Arg.Any<CancellationToken>());
+        await _f.Uow.Received(1).CommitAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Accepting_the_terms_again_changes_nothing()
+    {
+        _users.AcceptTermsAsync(_user.Id, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns(false);
+
+        (await Service().AcceptTermsAsync(_user.Id, true, null, Ct)).ShouldNotBeNull();
+
+        await _users.DidNotReceiveWithAnyArgs().AddPrivacyConsentAsync(default, default, default, Ct);
+        await _f.Audit.DidNotReceiveWithAnyArgs().WriteAsync(default!, Ct);
+    }
+
+    [Fact]
+    public async Task Declining_the_terms_is_rejected()
+    {
+        var error = await Should.ThrowAsync<DomainException>(() => Service().AcceptTermsAsync(_user.Id, false, null, Ct));
+
+        error.Code.ShouldBe(DomainErrors.TermsNotAccepted);
+        await _users.DidNotReceiveWithAnyArgs().AcceptTermsAsync(default, default, Ct);
     }
 
     [Fact]

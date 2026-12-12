@@ -83,6 +83,22 @@ export_dotnet_config() {
   export MichiPey__Encryption__HashKey="${HASH_KEY}"
 }
 
+# Asks for the e-mail and the new password of a staff user (MichiPey.Tools reset-password). The password is
+# typed twice, never shown and never stored: it only lives in the environment of the calling script.
+prompt_staff_password() {
+  local again
+  printf 'E-mail of the staff user: ' >&2
+  IFS= read -r RESET_STAFF_EMAIL
+  printf 'New password, 12 to 128 characters (it is not shown): ' >&2
+  IFS= read -rs RESET_STAFF_PASSWORD
+  printf '\nType the new password again: ' >&2
+  IFS= read -rs again
+  printf '\n' >&2
+  [[ -n "${RESET_STAFF_EMAIL}" && -n "${RESET_STAFF_PASSWORD}" ]] || die "The e-mail and the password are required; nothing changed."
+  [[ "${RESET_STAFF_PASSWORD}" == "${again}" ]] || die "The passwords are different; nothing changed."
+  export RESET_STAFF_EMAIL RESET_STAFF_PASSWORD
+}
+
 # Build output stays inside the container (not in /vagrant/bin, /vagrant/obj), so builds made on
 # Windows and in the container never overwrite each other. Read by Directory.Build.props.
 export MICHIPEY_ARTIFACTS_PATH="${MICHIPEY_ARTIFACTS_PATH:-${HOME}/.cache/michipey/artifacts}"

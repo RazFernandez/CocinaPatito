@@ -59,6 +59,8 @@ public static class DependencyInjection
         services.AddScoped<IBankAccountRepository, BankAccountRepository>();
         services.AddScoped<IStaffUserRepository, StaffUserRepository>();
         services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
+        services.AddScoped<IStaffSessionRepository, StaffSessionRepository>();
+        services.AddScoped<ILoginFailureRepository, LoginFailureRepository>();
         services.AddScoped<IAuditLog, AuditLog>();
 
         services.AddScoped<FieldEncryptor>();

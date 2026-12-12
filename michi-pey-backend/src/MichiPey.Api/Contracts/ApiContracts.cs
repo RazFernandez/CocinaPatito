@@ -41,11 +41,24 @@ public sealed record RegisterRequest(string DisplayName, string Email, string Pa
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record UpdateProfileRequest(string? DisplayName = null, string? Email = null, string? CurrentPassword = null);
 
-/// <summary>Current user, from <c>GET /api/auth/me</c>, <c>PATCH /api/auth/me</c> and <c>POST /api/auth/register</c>.</summary>
+/// <summary>Body of <c>POST /api/auth/me/terms</c>.</summary>
+/// <param name="Accepted">Must be true.</param>
+/// <example><code>{ "accepted": true }</code></example>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record AcceptTermsRequest(bool Accepted);
+
+/// <summary>
+/// Current user, from <c>GET /api/auth/me</c>, <c>PATCH /api/auth/me</c>, <c>POST /api/auth/me/terms</c> and
+/// <c>POST /api/auth/register</c>.
+/// </summary>
 /// <param name="Id">User identifier.</param>
 /// <param name="DisplayName">Display name.</param>
 /// <param name="Email">E-mail address.</param>
-public sealed record MeResponse(Guid Id, string DisplayName, string Email);
+/// <param name="TermsAccepted">
+/// False when the user has not accepted the terms and privacy notice: the app must show them and block everything
+/// else until <c>POST /api/auth/me/terms</c>.
+/// </param>
+public sealed record MeResponse(Guid Id, string DisplayName, string Email, bool TermsAccepted);
 
 /// <summary>One participant of <see cref="CreateBillRequest"/>.</summary>
 /// <param name="Label">Optional nickname (D14); empty becomes "Persona N".</param>
@@ -86,12 +99,15 @@ public sealed record BillStreamMessage(string Change, BillView? Bill);
 [JsonSerializable(typeof(RefreshRequest))]
 [JsonSerializable(typeof(SessionTokens))]
 [JsonSerializable(typeof(MeResponse))]
+[JsonSerializable(typeof(AcceptTermsRequest))]
 [JsonSerializable(typeof(RegisterRequest))]
 [JsonSerializable(typeof(UpdateProfileRequest))]
 [JsonSerializable(typeof(CreateBillRequest))]
 [JsonSerializable(typeof(BillView))]
 [JsonSerializable(typeof(BillSummary))]
 [JsonSerializable(typeof(IReadOnlyList<BillSummary>))]
+[JsonSerializable(typeof(PaymentAlert))]
+[JsonSerializable(typeof(IReadOnlyList<PaymentAlert>))]
 [JsonSerializable(typeof(QrView))]
 [JsonSerializable(typeof(BankAccount))]
 [JsonSerializable(typeof(IReadOnlyList<BankAccount>))]

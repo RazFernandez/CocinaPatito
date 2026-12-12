@@ -36,6 +36,9 @@ public static class BillChanges
     /// <summary>The bill was cancelled.</summary>
     public const string BillCancelled = "BILL_CANCELLED";
 
+    /// <summary>The staff closed the bill with somebody still pending.</summary>
+    public const string BillClosed = "BILL_CLOSED";
+
     /// <summary>A payment needs manual review.</summary>
     public const string PaymentFlagged = "PAYMENT_FLAGGED";
 }

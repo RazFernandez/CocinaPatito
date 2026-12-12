@@ -153,7 +153,7 @@ flowchart TD
     classDef pey fill:#F3E8FF,stroke:#7E22CE,color:#2E1065,stroke-width:1.2px
     classDef closed fill:#F1F5F9,stroke:#64748B,color:#0F172A,stroke-width:1.2px
 
-    A(["Cada 60 s el Worker toma los intentos ACTIVOS<br/>y los VENCIDOS hace menos de 5 min"]):::start
+    A(["Cada 60 s el Worker toma los intentos ACTIVOS<br/>y los VENCIDOS, REEMPLAZADOS o CANCELADOS<br/>hasta 5 min después de su vencimiento"]):::start
     B["Preguntar a Pey por cada QR<br/>y anotar la hora de la revisión"]:::pey
     C{"¿Pey lo reporta pagado?"}:::check
     D["Registrar el pago con origen<br/>CONCILIACIÓN, igual que un webhook"]:::step
@@ -173,7 +173,7 @@ flowchart TD
     E -- "Sí" --> F
     F -- "No" --> G
     F -- "Sí" --> H --> I
-    E -- "No, ya VENCIDO" --> K
+    E -- "No, ya terminó" --> K
     K -- "No" --> L
     K -- "Sí" --> M
 ```
@@ -186,9 +186,11 @@ stateDiagram-v2
     state "Cuenta" as Bill {
         [*] --> ABIERTA
         ABIERTA --> LIQUIDADA : paga la última persona
-        ABIERTA --> CANCELADA : el personal la cancela
+        ABIERTA --> CANCELADA : el personal la cancela, sin pagos
+        ABIERTA --> CERRADA : el personal la cierra, con pendientes
         LIQUIDADA --> [*]
         CANCELADA --> [*]
+        CERRADA --> [*]
     }
     state "Persona" as Participant {
         [*] --> PENDIENTE
@@ -200,7 +202,7 @@ stateDiagram-v2
         ACTIVO --> PAGADO : Pey confirma el pago
         ACTIVO --> VENCIDO : pasan 20 min
         ACTIVO --> REEMPLAZADO : se pide uno nuevo
-        ACTIVO --> CANCELADO : se cancela la cuenta
+        ACTIVO --> CANCELADO : se cancela o cierra la cuenta
         VENCIDO --> PAGADO : aviso tardío confirmado
         REEMPLAZADO --> PAGADO : aviso tardío confirmado
         PAGADO --> [*]

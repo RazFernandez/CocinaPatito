@@ -9,6 +9,7 @@ using MichiPey.Application.Abstractions;
 using MichiPey.Application.Auth;
 using MichiPey.Application.Bills;
 using MichiPey.Application.CodiQr;
+using MichiPey.Application.Payments;
 using MichiPey.Application.Webhooks;
 using MichiPey.Domain.Bills;
 using MichiPey.Domain.Common;
@@ -27,6 +28,15 @@ internal static partial class Endpoints
     public const int MaxWebhookBytes = 64 * 1024;
 
     public const string LoginRateLimit = "login";
+    public const string RegisterRateLimit = "register";
+    public const string RefreshRateLimit = "refresh";
+    public const string ProfileRateLimit = "profile";
+
+    /// <summary>Installation id the app generates once (a UUID kept in secure storage); identifies the phone at login.</summary>
+    public const string DeviceIdHeader = "X-Device-Id";
+
+    /// <summary>Model and system of the phone, for example "Samsung SM-A546E - Android 14" (optional, at most 100 printable ASCII characters).</summary>
+    public const string DeviceNameHeader = "X-Device-Name";
 
     private static readonly TimeSpan SseKeepAlive = TimeSpan.FromSeconds(20);
 
@@ -34,13 +44,15 @@ internal static partial class Endpoints
     {
         var auth = app.MapGroup("/api/auth").WithTags("Auth");
         auth.MapPost("/login", LoginAsync).AllowAnonymous().RequireRateLimiting(LoginRateLimit);
-        auth.MapPost("/refresh", RefreshAsync).AllowAnonymous().RequireRateLimiting(LoginRateLimit);
-        auth.MapPost("/register", RegisterAsync).AllowAnonymous().RequireRateLimiting(LoginRateLimit);
+        auth.MapPost("/refresh", RefreshAsync).AllowAnonymous().RequireRateLimiting(RefreshRateLimit);
+        auth.MapPost("/register", RegisterAsync).AllowAnonymous().RequireRateLimiting(RegisterRateLimit);
         auth.MapPost("/logout", LogoutAsync);
         auth.MapGet("/me", GetMeAsync);
-        auth.MapPatch("/me", UpdateMeAsync).RequireRateLimiting(LoginRateLimit);
+        auth.MapPatch("/me", UpdateMeAsync).RequireRateLimiting(ProfileRateLimit).AddEndpointFilter(RequireAcceptedTerms);
+        auth.MapPost("/me/terms", AcceptTermsAsync).RequireRateLimiting(ProfileRateLimit);
 
-        var api = app.MapGroup("/api").WithTags("Bills");
+        // Everything below needs the terms accepted (decided 10-dec-2026): 403 TERMS_ACCEPTANCE_REQUIRED otherwise.
+        var api = app.MapGroup("/api").WithTags("Bills").AddEndpointFilter(RequireAcceptedTerms);
         api.MapGet("/bank-accounts", async (IUnitOfWork uow, IBankAccountRepository accounts, CancellationToken ct) =>
         {
             await uow.BeginAsync(ct);
@@ -53,6 +65,8 @@ internal static partial class Endpoints
         api.MapGet("/bills/{billId:guid}", GetBillAsync);
         api.MapPost("/bills/{billId:guid}/participants/{participantId:guid}/qr", IssueQrAsync);
         api.MapPost("/bills/{billId:guid}/cancel", CancelBillAsync);
+        api.MapPost("/bills/{billId:guid}/close", CloseBillAsync);
+        api.MapGet("/payments/alerts", ListPaymentAlertsAsync);
         api.MapGet("/bills/{billId:guid}/events", StreamBill);
 
         app.MapPost("/webhooks/pey", ReceivePeyWebhookAsync).AllowAnonymous().WithTags("Webhooks");
@@ -61,9 +75,52 @@ internal static partial class Endpoints
     private static async Task<Results<Ok<SessionTokens>, ProblemHttpResult>> LoginAsync(
         LoginRequest request, AuthService auth, HttpContext http, CancellationToken ct)
     {
-        var tokens = await auth.LoginAsync(request.Email, request.Password, ClientIp(http), ct);
-        return tokens is null ? Unauthorized("INVALID_CREDENTIALS", "E-mail or password is not correct.") : TypedResults.Ok(tokens);
+        var device = DeviceInfo.From(http.Request.Headers[DeviceIdHeader].ToString(), http.Request.Headers[DeviceNameHeader].ToString(), ClientIp(http));
+        var result = await auth.LoginAsync(request.Email, request.Password, device, ClientIp(http), ct);
+        switch (result.Outcome)
+        {
+            case LoginOutcome.Succeeded:
+                return TypedResults.Ok(result.Tokens!);
+            case LoginOutcome.Locked:
+                http.Response.Headers.RetryAfter = result.RetryAfterSeconds.ToString(CultureInfo.InvariantCulture);
+                return Problem(StatusCodes.Status429TooManyRequests, DomainErrors.LoginTemporarilyLocked,
+                    "Too many wrong passwords from this phone. Wait and try again.",
+                    new Dictionary<string, object?> { ["retryAfterSeconds"] = result.RetryAfterSeconds });
+            default:
+                return Unauthorized("INVALID_CREDENTIALS", "E-mail or password is not correct.");
+        }
     }
+
+    /// <summary>
+    /// Endpoint filter: only users who accepted the terms and privacy notice may go on. The flag is read from the
+    /// database on every request, so accepting (or a future reset by an administrator) applies at once.
+    /// </summary>
+    private static async ValueTask<object?> RequireAcceptedTerms(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        var http = context.HttpContext;
+        if (http.User.Identity?.IsAuthenticated == true)
+        {
+            var accounts = http.RequestServices.GetRequiredService<StaffAccounts>();
+            var accepted = await accounts.GetTermsAcceptedAsync(UserId(http.User), http.RequestAborted);
+            if (accepted is null)
+            {
+                return TypedResults.Unauthorized();
+            }
+
+            if (accepted is false)
+            {
+                throw new DomainException(DomainErrors.TermsAcceptanceRequired, "Accept the terms and privacy notice to continue.");
+            }
+        }
+
+        return await next(context);
+    }
+
+    private static async Task<Results<Ok<MeResponse>, UnauthorizedHttpResult>> AcceptTermsAsync(
+        AcceptTermsRequest request, StaffAccounts accounts, ClaimsPrincipal user, HttpContext http, CancellationToken ct) =>
+        await accounts.AcceptTermsAsync(UserId(user), request.Accepted, ClientIp(http), ct) is { } profile
+            ? TypedResults.Ok(ToMe(profile))
+            : TypedResults.Unauthorized();
 
     private static async Task<Results<Ok<SessionTokens>, ProblemHttpResult>> RefreshAsync(
         RefreshRequest request, AuthService auth, HttpContext http, CancellationToken ct)
@@ -98,7 +155,7 @@ internal static partial class Endpoints
         return profile is null ? TypedResults.Unauthorized() : TypedResults.Ok(ToMe(profile));
     }
 
-    private static MeResponse ToMe(StaffProfile profile) => new(profile.Id, profile.DisplayName, profile.Email);
+    private static MeResponse ToMe(StaffProfile profile) => new(profile.Id, profile.DisplayName, profile.Email, profile.TermsAccepted);
 
     private static async Task<NoContent> LogoutAsync(RefreshRequest request, AuthService auth, ClaimsPrincipal user, HttpContext http, CancellationToken ct)
     {
@@ -162,9 +219,20 @@ internal static partial class Endpoints
         return TypedResults.NoContent();
     }
 
+    /// <summary>Ends a partially paid bill whose remaining people will not pay with CoDi.</summary>
+    private static async Task<NoContent> CloseBillAsync(Guid billId, BillCommands commands, ClaimsPrincipal user, HttpContext http, CancellationToken ct)
+    {
+        await commands.CloseAsync(billId, UserId(user), ClientIp(http), ct);
+        return TypedResults.NoContent();
+    }
+
+    /// <summary>Recent payments of the user's bills that do not match: short, over, repeated, or after cancelling or closing.</summary>
+    private static async Task<Ok<IReadOnlyList<PaymentAlert>>> ListPaymentAlertsAsync(
+        PaymentAlertQueries queries, ClaimsPrincipal user, CancellationToken ct) => TypedResults.Ok(await queries.ListAsync(UserId(user), ct));
+
     /// <summary>
     /// SSE (D19): first a SNAPSHOT of the bill, then the bill again after every change, and a PING every
-    /// 20 s. The stream ends after the bill is settled or cancelled. A bill that does not exist or belongs to another
+    /// 20 s. The stream ends after the bill is settled, cancelled or closed. A bill that does not exist or belongs to another
     /// user answers 404 before the stream opens.
     /// </summary>
     private static async Task<Results<ServerSentEventsResult<BillStreamMessage>, NotFound>> StreamBill(
@@ -283,7 +351,7 @@ internal static partial class Endpoints
             ? id
             : throw new UnauthorizedAccessException("The access token has no valid subject.");
 
-    /// <summary>Refresh token of the current session; null for access tokens issued before the <c>sid</c> claim existed.</summary>
+    /// <summary>Session (phone) of the access token; null for access tokens issued before the <c>sid</c> claim existed.</summary>
     private static Guid? SessionId(ClaimsPrincipal user) =>
         Guid.TryParse(user.FindFirstValue(JwtRegisteredClaimNames.Sid), out var id) ? id : null;
 

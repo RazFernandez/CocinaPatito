@@ -93,6 +93,15 @@ internal sealed class KeyedHasher(IOptions<EncryptionOptions> options)
 
     public byte[]? HashIp(string? ip) => string.IsNullOrWhiteSpace(ip) ? null : Hash("ip:" + ip.Trim());
 
+    /// <summary>Hash of a device key (installation id or client address), so the raw id is never stored.</summary>
+    /// <param name="deviceKey">Device key, for example <c>device:3f2c…</c>.</param>
+    /// <returns>HMAC-SHA256.</returns>
+    public byte[] HashDevice(string deviceKey)
+    {
+        ArgumentNullException.ThrowIfNull(deviceKey);
+        return Hash("device-key:" + deviceKey);
+    }
+
     private byte[] Hash(string value) => HMACSHA256.HashData(_key, Encoding.UTF8.GetBytes(value));
 }
 

@@ -1,7 +1,9 @@
 # Diagrama UML de la base de datos (versión final de diseño)
 
 Diagrama de clases UML del esquema `michipey` en PostgreSQL 18, actualizado con todas las
-decisiones al 28 de noviembre de 2026. Cada clase es una tabla; los atributos llevan su tipo y las
+decisiones al 28 de noviembre de 2026, con la migración `0003` del 10 de diciembre de 2026 (sesiones por teléfono,
+intentos de login fallidos y términos como bandera) y con la `0004` del 11 de diciembre de 2026 (cuenta `CLOSED` con
+`closed_at` y motivo de pago `BILL_CLOSED`). Cada clase es una tabla; los atributos llevan su tipo y las
 marcas `«PK»` (llave primaria), `«FK»` (llave foránea) y `«UK»` (valor único).
 La explicación tabla por tabla está en el documento PDF de diseño de esta carpeta.
 
@@ -30,6 +32,8 @@ classDiagram
         password_hash : text
         encryption_key_version : smallint
         status : text
+        terms_accepted : boolean
+        terms_accepted_at : timestamptz
         created_at : timestamptz
         updated_at : timestamptz
         deleted_at : timestamptz
@@ -38,19 +42,36 @@ classDiagram
     class privacy_consent {
         id : uuid «PK»
         staff_user_id : uuid «FK»
-        notice_version : text
         accepted_at : timestamptz
         ip_hash : bytea
+    }
+
+    class staff_session {
+        id : uuid «PK»
+        staff_user_id : uuid «FK»
+        device_key_hash : bytea
+        device_label : text
+        created_at : timestamptz
+        last_seen_at : timestamptz
+        revoked_at : timestamptz
     }
 
     class refresh_token {
         id : uuid «PK»
         staff_user_id : uuid «FK»
+        session_id : uuid «FK»
         token_hash : bytea «UK»
         issued_at : timestamptz
         expires_at : timestamptz
         revoked_at : timestamptz
         replaced_by_id : uuid «FK self»
+    }
+
+    class login_failure {
+        id : uuid «PK»
+        email_hash : bytea
+        device_key_hash : bytea
+        failed_at : timestamptz
     }
 
     class data_subject_request {
@@ -88,6 +109,7 @@ classDiagram
         updated_at : timestamptz
         settled_at : timestamptz
         cancelled_at : timestamptz
+        closed_at : timestamptz
     }
 
     class bill_participant {
@@ -167,6 +189,8 @@ classDiagram
 
     staff_user "1" <-- "0..*" bill : created_by_user_id
     staff_user "1" o-- "0..*" refresh_token : staff_user_id
+    staff_user "1" o-- "0..*" staff_session : staff_user_id
+    staff_session "0..1" o-- "0..*" refresh_token : session_id
     staff_user "1" o-- "0..*" privacy_consent : staff_user_id
     staff_user "1" o-- "0..*" data_subject_request : staff_user_id
     staff_user "0..1" <-- "0..*" audit_log : actor_user_id
@@ -179,7 +203,10 @@ classDiagram
     codi_qr_attempt "0..1" <-- "0..*" payment : codi_qr_attempt_id
     webhook_event "0..1" <-- "0..*" payment : webhook_event_id
 
+    note for bill "OPEN · SETTLED · CLOSED (con pendientes) · CANCELLED (sin pagos)"
     note for bill_participant "Etiqueta opcional: vacía se guarda como Persona N"
     note for codi_qr_attempt "Un solo ACTIVO por persona · texto borrado al quemarse"
     note for payment "UNIQUE(pey_transaction_id) evita doble registro"
+    note for staff_session "Una sesión por teléfono · id = claim sid del JWT"
+    note for login_failure "Sin FK: también cuenta correos que no existen · se borra a las 24 h"
 ```

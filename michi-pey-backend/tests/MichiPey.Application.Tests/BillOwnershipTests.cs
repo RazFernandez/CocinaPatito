@@ -1,5 +1,9 @@
 using MichiPey.Application.Abstractions;
 using MichiPey.Application.Bills;
+using MichiPey.Application.Messages;
+using MichiPey.Application.Payments;
+using MichiPey.Domain.Bills;
+using MichiPey.Domain.CodiQr;
 using NSubstitute;
 
 namespace MichiPey.Application.Tests;
@@ -45,6 +49,46 @@ public sealed class BillOwnershipTests
         await _f.Bills.DidNotReceiveWithAnyArgs().LockAllParticipantsAsync(default, Ct);
         bill.IsOpen.ShouldBeTrue();
         _f.Events.Published.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Another_user_cannot_close()
+    {
+        var bill = _f.NewBill();
+        var stranger = Guid.CreateVersion7();
+        _f.Bills.IsCreatedByAsync(bill.Id, stranger, Arg.Any<CancellationToken>()).Returns(false);
+
+        (await Should.ThrowAsync<NotFoundException>(() => Commands().CloseAsync(bill.Id, stranger, null, Ct))).Code.ShouldBe("BILL_NOT_FOUND");
+        await _f.Bills.DidNotReceiveWithAnyArgs().LockAllParticipantsAsync(default, Ct);
+    }
+
+    [Fact]
+    public async Task Closing_burns_the_active_qrs_and_tells_the_app()
+    {
+        var bill = _f.NewBill();
+        bill.MarkParticipantPaid(bill.Participants[0].Id, Fixture.Start, Fixture.Start);
+        var attempt = _f.ActiveAttempt(bill.Participants[1]);
+        _f.Attempts.ListActiveByBillAsync(bill.Id, Arg.Any<CancellationToken>()).Returns([attempt]);
+        _f.Attempts.GetForUpdateAsync(attempt.Id, Arg.Any<CancellationToken>()).Returns(attempt);
+
+        await Commands().CloseAsync(bill.Id, bill.CreatedByUserId, null, Ct);
+
+        bill.Status.ShouldBe(BillStatus.Closed);
+        attempt.Status.ShouldBe(QrAttemptStatus.Cancelled);
+        attempt.QrString.ShouldBeNull();
+        _f.Events.Changes.Single().Change.ShouldBe(BillChanges.BillClosed);
+        await _f.Audit.Received(1).WriteAsync(Arg.Is<AuditEntry>(a => a.Action == "BILL_CLOSED"), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Alerts_ask_only_for_the_users_payments_of_the_last_week()
+    {
+        var user = Guid.CreateVersion7();
+        var alert = new PaymentAlert(Guid.CreateVersion7(), Guid.CreateVersion7(), "Mesa 4", "Ana", "OVERPAID", 60m, 50m, Fixture.Start);
+        _f.Payments.ListAlertsAsync(user, Fixture.Start.AddDays(-7), PaymentAlertQueries.MaxListed, Arg.Any<CancellationToken>()).Returns([alert]);
+
+        (await new PaymentAlertQueries(_f.Uow, _f.Payments, _f.Clock).ListAsync(user, Ct)).ShouldBe([alert]);
+        await _f.Uow.Received(1).RollbackAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]

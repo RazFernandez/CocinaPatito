@@ -30,6 +30,7 @@ public static class DependencyInjection
         services.AddScoped<BillCommands>();
         services.AddScoped<IssueQrHandler>();
         services.AddScoped<PaymentRecorder>();
+        services.AddScoped<PaymentAlertQueries>();
         services.AddScoped<ReceiveWebhookHandler>();
         services.AddScoped<ProcessWebhookHandler>();
         services.AddScoped<QrMaintenanceJob>();

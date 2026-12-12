@@ -109,6 +109,32 @@ public sealed class BillTests
     }
 
     [Fact]
+    public void Closing_keeps_the_payments_and_the_pending_amount()
+    {
+        var bill = NewBill(total: 100m, people: 2);
+        bill.MarkParticipantPaid(bill.Participants[0].Id, Now, Now);
+        var later = Now.AddMinutes(30);
+
+        bill.Close(later);
+
+        bill.Status.ShouldBe(BillStatus.Closed);
+        bill.ClosedAt.ShouldBe(later);
+        bill.PaidAmount.ShouldBe(50m);
+        bill.Participants[1].Status.ShouldBe(ParticipantStatus.Pending, "nobody is marked as paid by closing");
+        Should.Throw<DomainException>(() => bill.EnsureCanCharge(bill.Participants[1].Id)).Code.ShouldBe(DomainErrors.BillNotOpen);
+        Should.Throw<DomainException>(() => bill.Close(later)).Code.ShouldBe(DomainErrors.BillNotOpen);
+    }
+
+    [Fact]
+    public void A_bill_without_payments_is_cancelled_not_closed()
+    {
+        var bill = NewBill(total: 100m, people: 2);
+
+        Should.Throw<DomainException>(() => bill.Close(Now)).Code.ShouldBe(DomainErrors.BillHasNoPayments);
+        bill.IsOpen.ShouldBeTrue();
+    }
+
+    [Fact]
     public void Unknown_participant_is_reported()
     {
         Should.Throw<DomainException>(() => NewBill().GetParticipant(Guid.NewGuid())).Code.ShouldBe(DomainErrors.ParticipantNotFound);

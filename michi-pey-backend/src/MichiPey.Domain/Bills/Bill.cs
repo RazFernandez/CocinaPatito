@@ -35,6 +35,7 @@ public sealed class Bill
         CreatedAt = state.CreatedAt;
         SettledAt = state.SettledAt;
         CancelledAt = state.CancelledAt;
+        ClosedAt = state.ClosedAt;
         _participants = participants;
     }
 
@@ -70,6 +71,9 @@ public sealed class Bill
 
     /// <summary>When the bill was cancelled.</summary>
     public DateTimeOffset? CancelledAt { get; private set; }
+
+    /// <summary>When the staff closed the bill with somebody still pending.</summary>
+    public DateTimeOffset? ClosedAt { get; private set; }
 
     /// <summary>Participants ordered by position.</summary>
     public IReadOnlyList<BillParticipant> Participants => _participants;
@@ -126,7 +130,7 @@ public sealed class Bill
     {
         if (!IsOpen)
         {
-            throw new DomainException(DomainErrors.BillNotOpen, "The bill is settled or cancelled.");
+            throw new DomainException(DomainErrors.BillNotOpen, "The bill is settled, cancelled or closed.");
         }
     }
 
@@ -179,6 +183,25 @@ public sealed class Bill
         CancelledAt = now;
     }
 
+    /// <summary>
+    /// Ends an open bill in which somebody paid and somebody did not (they paid in cash or left). The payments
+    /// already received do not change and nobody else is marked as paid.
+    /// </summary>
+    /// <param name="now">Closing time.</param>
+    /// <exception cref="DomainException"><c>BILL_NOT_OPEN</c>, or <c>BILL_HAS_NO_PAYMENTS</c>: cancel it instead.</exception>
+    /// <example><code>bill.Close(clock.GetUtcNow()); // Status = Closed, PaidAmount unchanged</code></example>
+    public void Close(DateTimeOffset now)
+    {
+        EnsureOpen();
+        if (!_participants.Exists(p => p.IsPaid))
+        {
+            throw new DomainException(DomainErrors.BillHasNoPayments, "A bill without payments is cancelled, not closed.");
+        }
+
+        Status = BillStatus.Closed;
+        ClosedAt = now;
+    }
+
     private static decimal[] ComputeShares(SplitMethod method, decimal total, IReadOnlyList<ParticipantDraft> drafts)
     {
         switch (method)
@@ -227,6 +250,8 @@ public sealed record NewBill(
 /// <param name="CreatedAt">Creation time.</param>
 /// <param name="SettledAt">Settlement time.</param>
 /// <param name="CancelledAt">Cancellation time.</param>
+/// <param name="ClosedAt">Closing time.</param>
 public sealed record BillState(
     Guid Id, Guid CreatedByUserId, Guid ReceivingBankAccountId, string CurrencyCode, string Title, decimal TotalAmount,
-    SplitMethod SplitMethod, BillStatus Status, DateTimeOffset CreatedAt, DateTimeOffset? SettledAt, DateTimeOffset? CancelledAt);
+    SplitMethod SplitMethod, BillStatus Status, DateTimeOffset CreatedAt, DateTimeOffset? SettledAt, DateTimeOffset? CancelledAt,
+    DateTimeOffset? ClosedAt = null);

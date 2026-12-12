@@ -4,6 +4,7 @@
 //   migrate             apply db/migrations and create the Wolverine storage tables
 //   seed-bank-account   register PEY_BANK_ACCOUNT_ID as the default receiving account
 //   seed-staff          create DEV_STAFF_EMAIL with DEV_STAFF_PASSWORD if it does not exist
+//   reset-password      set RESET_STAFF_PASSWORD for RESET_STAFF_EMAIL and close that user's sessions
 using JasperFx;
 using MichiPey.Application;
 using MichiPey.Application.Auth;
@@ -66,8 +67,22 @@ try
 
             break;
 
+        case "reset-password":
+            await using (var scope = host.Services.CreateAsyncScope())
+            {
+                if (!await scope.ServiceProvider.GetRequiredService<StaffAdministration>().ResetPasswordAsync(
+                    Required(config, "RESET_STAFF_EMAIL"), Required(config, "RESET_STAFF_PASSWORD"), CancellationToken.None))
+                {
+                    logger.LogError("No active staff user has that e-mail (RESET_STAFF_EMAIL); nothing changed");
+                    return 1;
+                }
+            }
+
+            logger.LogInformation("Password changed (RESET_STAFF_EMAIL); every session of that user was closed");
+            break;
+
         default:
-            logger.LogError("Usage: MichiPey.Tools migrate | seed-bank-account | seed-staff");
+            logger.LogError("Usage: MichiPey.Tools migrate | seed-bank-account | seed-staff | reset-password");
             return 2;
     }
 
