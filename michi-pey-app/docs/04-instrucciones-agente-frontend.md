@@ -1,6 +1,7 @@
 # Instrucciones para el agente de IA del frontend de MichiPey
 
-**Fecha:** 10 de diciembre de 2026
+**Fecha:** 10 de diciembre de 2026 (segunda actualización el mismo día: reglas 2.9 y 2.10, flujos 06 a 08) · 12 de diciembre de
+2026: cierre de cobros, pagos por revisar, reintento de pago y flujos 01 a 05 corregidos (doc 03, D19–D25)
 **Para:** la persona que desarrolla la app Flutter y su agente de IA (Cursor, Claude Code u otro).
 **Escrito por:** el lado del backend, porque no hay oportunidad de vernos en persona.
 
@@ -41,17 +42,22 @@
 
 ## 1. Qué leer y en qué orden
 
+> **¿Vas a empezar a programar la app sin contexto previo?** Abre primero
+> [`06-relevo-para-generar-el-frontend.md`](06-relevo-para-generar-el-frontend.md): dice el estado actual y qué leer en
+> cada etapa.
+
 Lee estos documentos antes de escribir código. Si dos documentos se contradicen, manda el de **número de prioridad
 menor** en esta tabla.
 
 | Prioridad | Documento | Ruta | Para qué |
 |---|---|---|---|
 | 1 | **Guía de consumo de la API** | [`michi-pey-backend/docs/11-consumo-api-frontend.md`](../../michi-pey-backend/docs/11-consumo-api-frontend.md) ([PDF](../../michi-pey-backend/docs/consumo-api-frontend-2026-12-10.pdf)) | **El contrato.** URLs por ambiente, sesión, todos los endpoints, errores, validaciones, SSE, flujo de cobro y lista de comprobación |
-| 2 | Diferencias entre front y back | [`03-diferencias-contrato-front-back.md`](03-diferencias-contrato-front-back.md) | Dónde el documento 02 quedó distinto a lo implementado (D1–D10) y qué cambia en la app |
+| 2 | Diferencias entre front y back | [`03-diferencias-contrato-front-back.md`](03-diferencias-contrato-front-back.md) | Dónde el documento 02 quedó distinto a lo implementado (D1–D10) y los cambios que la app adopta (D11–D25) |
 | 3 | Sistema de diseño | [`michi-pey-design.md`](michi-pey-design.md) | Colores, tipografía, íconos, estructura de carpetas Flutter y reglas de UX del cobro. Es obligatorio para la UI |
-| 4 | Wireframes de alta fidelidad | [`high-fidelity-wireframes/`](high-fidelity-wireframes/) (flujos 01 a 05) | Qué pantallas existen y qué hace cada botón |
-| 5 | Decisiones técnicas del frontend | [`01-decisiones-tecnicas-frontend.md`](01-decisiones-tecnicas-frontend.md) | Librerías elegidas (DF1–DF12) |
-| 6 | Requerimientos al backend | [`02-requerimientos-api-backend.md`](02-requerimientos-api-backend.md) | Qué se pidió al backend y en qué quedó (homologado con lo implementado) |
+| 4 | Wireframes de alta fidelidad | [`high-fidelity-wireframes/`](high-fidelity-wireframes/) (flujos 01 a 08) | Qué pantallas existen y qué hace cada botón. Cada flujo trae un PDF con sus decisiones de diseño |
+| 5 | Decisiones técnicas del frontend | [`01-decisiones-tecnicas-frontend.md`](01-decisiones-tecnicas-frontend.md) | Librerías elegidas (DF1–DF13) |
+| 6 | **Arquitectura del frontend** | [`05-arquitectura-frontend.md`](05-arquitectura-frontend.md) | Carpetas, capas, red, sesión, estado, rutas, mapa de las 77 pantallas, pruebas y orden de construcción |
+| 7 | Requerimientos al backend | [`02-requerimientos-api-backend.md`](02-requerimientos-api-backend.md) | Qué se pidió al backend y en qué quedó (homologado con lo implementado) |
 | — | Pruebas manuales del backend | [`michi-pey-backend/docs/09-guia-pruebas-manuales.md`](../../michi-pey-backend/docs/09-guia-pruebas-manuales.md) | Cómo levantar y probar el backend en local, y la colección de Postman |
 | — | Despliegue en Railway | [`michi-pey-backend/docs/10-despliegue-railway.md`](../../michi-pey-backend/docs/10-despliegue-railway.md) | Solo si necesitas entender el ambiente publicado (CORS, variables, cuenta bancaria) |
 
@@ -78,11 +84,13 @@ Cada regla cita dónde está el detalle. No las resumas a tu manera en el códig
 | Regla | Detalle |
 |---|---|
 | Access token de 15 min y refresh token rotativo de 7 días; guárdalos en `flutter_secure_storage` | Guía 11, §5.1; doc 01, DF1 |
-| **Refresh de un solo vuelo** (*single-flight*): si varias peticiones reciben `401` a la vez, solo una renueva. Reusar un refresh token revoca **toda** la sesión | Guía 11, §5.3; doc 01, DF6 |
+| **Refresh de un solo vuelo** (*single-flight*): si varias peticiones reciben `401` a la vez, solo una renueva. Reusar un refresh token ya renovado cierra **todas** las sesiones del usuario | Guía 11, §5.3; doc 01, DF6; doc 03, D16 |
 | Un `401` **sin** `code` → renovar una vez; un `401 INVALID_REFRESH_TOKEN` → borrar tokens e ir a login | Guía 11, §4.1 y §5.3 |
+| **Refresh sin respuesta** (tiempo agotado o conexión cortada): no reenvíes ese token; borra los tokens e ir a login | Guía 11, §5.3; doc 05, 5.4 |
 | Un `429` en el refresh **no** es sesión vencida: no borres tokens, reintenta más tarde | Doc 03, sección 4 |
-| Al arrancar: `GET /api/auth/me`; si da `401`, refresh; si falla, login | Guía 11, §5.4 y §8 |
-| Logout: `POST /api/auth/logout` y borrar tokens; si el access token ya venció, borrarlos de todas formas e ir a login | Guía 11, §5.5 |
+| Al arrancar: `GET /api/auth/me`; si da `401`, refresh; si falla, login. Con `termsAccepted: false`, solo el flujo 08 | Guía 11, §5.4, §5.9 y §8 |
+| Logout: `POST /api/auth/logout` y borrar tokens (cierra solo este teléfono); si el access token ya venció, borrarlos de todas formas e ir a login | Guía 11, §5.5; doc 03, D16 |
+| `401 INVALID_REFRESH_TOKEN` → "Tu sesión en este teléfono terminó" e ir a login (`7.12`) | Guía 11, §4.1; doc 03, D16 |
 
 ### 2.3 Errores y validaciones
 
@@ -101,7 +109,7 @@ Cada regla cita dónde está el detalle. No las resumas a tu manera en el códig
 | En la app, maneja montos como **enteros en centavos**; convierte solo al leer o enviar JSON. Nunca `double` para sumar | Doc 01, DF12 |
 | **No recalcules** `paidAmount`, `pendingAmount` ni el reparto de centavos: el backend es la fuente de verdad. La app solo previsualiza | Guía 11, §3 y §6.2 |
 | Mínimos por persona y reparto `EQUAL`/`CUSTOM` | Guía 11, §4.2 y §6.2 |
-| `title` es obligatorio al crear la cuenta; si la pantalla no lo pide, genera uno (por ejemplo `"Cuenta 14:28 · 4 personas"`) | Doc 02, §5 punto 1 |
+| `title` es obligatorio al crear la cuenta (1 a 80). En `2.4` va el campo opcional "Mesa o referencia"; si queda vacío, la app manda `"Cobro de las HH:mm"` | Doc 03, D18; flujo 06, `6.7` |
 | `bankAccountId` es opcional: sin él se usa la cuenta predeterminada | Guía 11, §6.1 y §6.2 |
 
 ### 2.5 Cuentas, QR y cobro
@@ -109,12 +117,19 @@ Cada regla cita dónde está el detalle. No las resumas a tu manera en el códig
 | Regla | Detalle |
 |---|---|
 | **Cada usuario solo ve sus cuentas.** La cuenta de otro usuario responde `404` igual que si no existiera | Guía 11, §3; doc 03, D6 |
-| Al arrancar, ofrece retomar cobros con `GET /api/bills?status=OPEN` | Guía 11, §6.6; doc 03, D7 |
+| Al arrancar, ofrece retomar cobros con `GET /api/bills?status=OPEN` (flujo 06). Identifica cada cobro por título, fecha y hora y avance; **nunca muestres un `id`** | Guía 11, §6.6 y §8; doc 03, D7; flujo 06 |
 | El `qrString` se dibuja **tal cual** como QR, fondo blanco y margen amplio. No se modifica, no se recorta, no se muestra como texto | Guía 11, §6.4; doc 01, DF10; diseño §9 |
 | El QR vence a los 20 min (`expiresAt`): cuenta regresiva y ocultarlo al llegar a cero | Guía 11, §6.4 |
 | Entre dos QR de la misma persona deben pasar 15 s: usa `nextQrAvailableAt` para desactivar el botón; si no, `429 QR_REQUESTED_TOO_SOON` con `Retry-After` | Guía 11, §6.4 |
 | **Un pago solo se confirma por el backend** (SSE o consulta). Nunca marques "Pagado" porque el usuario lo diga | Guía 11, §8 |
 | Cancelar solo sin pagos y con confirmación previa | Guía 11, §6.5 |
+| Con al menos un pago, en lugar de cancelar se ofrece **"Cerrar cobro"** (`POST .../close`), con confirmación. Estado `CLOSED` | Guía 11, §6.7; doc 03, D19; `6.8–6.9` |
+| **Pago que no pasó:** "¿No pasó el pago?" → `2.11` → reintento con **la misma persona**; `2.12` es su cuenta regresiva. Pey no avisa de pagos rechazados: no inventes ese evento | Guía 11, §6.4; doc 03, D21 |
+| Pey no puede anular un QR: nunca escribas "el código anterior ya no sirve" | Guía 11, §6.4 |
+| No existe el estado "Validando pago…"; `2.7` es "No se creó el QR" (`502`/`503`) | Doc 03, D22 |
+| Nada encima del QR: ni logotipo de Pey ni de MichiPey | Doc 03, D25 |
+| **Pagos por revisar:** `GET /api/payments/alerts` al mostrar el inicio, al volver a la app y con `PAYMENT_FLAGGED`. "Ya lo revisé" guarda el `id` solo en el teléfono | Guía 11, §6.8; doc 03, D20; `6.10–6.12` |
+| Sin selector de banco, sin CLABE y sin roles: todos cobran a la misma cuenta y hay un solo tipo de usuario | Doc 03, D23 |
 | Flujo completo pantalla por pantalla | Guía 11, §8; doc 02, §6 |
 
 ### 2.6 Avisos en vivo (SSE)
@@ -123,7 +138,7 @@ Cada regla cita dónde está el detalle. No las resumas a tu manera en el códig
 |---|---|
 | `GET /api/bills/{billId}/events` con `Authorization`; leer el cuerpo como *stream* (`http` con `send()` → `StreamedResponse`) | Guía 11, §7.1; doc 01, DF6 |
 | Cada aviso trae la cuenta completa: **reemplaza** el estado, no lo combines | Guía 11, §7.2 |
-| `PAYMENT_FLAGGED`: avisar al personal que revise | Guía 11, §7.2 |
+| `PAYMENT_FLAGGED`: pedir los pagos por revisar y mostrarlos. `BILL_SETTLED`, `BILL_CLOSED` y `BILL_CANCELLED` cierran el flujo: no reconectes | Guía 11, §7.2, §7.3 y §6.8 |
 | Reconexión: espera creciente (1 s a 30 s) si se cae la red; de inmediato si Railway corta a los 15 min; cerrar y reconectar si en 45 s no llega ni un `PING`; con `401`, renovar sesión antes; cerrar en segundo plano. El primer aviso al reconectar siempre es `SNAPSHOT` | Guía 11, §7.3 |
 | Si la cuenta es de otro usuario o no existe, responde `404` sin abrir el flujo | Guía 11, §7.1 |
 
@@ -131,11 +146,33 @@ Cada regla cita dónde está el detalle. No las resumas a tu manera en el códig
 
 | Regla | Detalle |
 |---|---|
-| Registro: **no** envíes `termsVersion`; el aviso vigente es `2026-11` y lo pone el backend | Guía 11, §5.6; doc 03, D1 |
+| Registro: **no** envíes `termsVersion`; ya no hay versión del aviso, solo la bandera `termsAccepted` | Guía 11, §5.6; doc 03, D1 y D12 |
 | El registro no devuelve tokens: después, a login | Guía 11, §5.6; doc 03, D10 |
 | Cambiar correo pide `currentPassword`; con error, `422 INVALID_CURRENT_PASSWORD` | Guía 11, §5.7; doc 03, D3 |
 | Al cambiar el correo se cierran las sesiones de los otros teléfonos | Guía 11, §5.7; doc 03, D4 |
-| Registro, login, refresh y editar perfil comparten **5 peticiones por minuto por IP** | Guía 11, §5.3; doc 03, sección 4 |
+| `409 EMAIL_ALREADY_IN_USE` (registro o cambio de correo): **mensaje genérico**, sin confirmar que el correo existe | Guía 11, §5.6 y §5.7; doc 03, D14; flujo 07 |
+| Correo nuevo igual al actual: "La acción no es posible" (valídalo antes; el backend da `422 EMAIL_UNCHANGED`) | Guía 11, §5.7; doc 03, D15; `7.6` |
+| Sin "Olvidé mi contraseña": la restablece quien administra MichiPey | Guía 11, §5.10; doc 03, D24 |
+| Límites por minuto: login 20, registro 5, refresh 60 por IP; perfil y términos 10 por usuario. Un `429` sin `code` es "Demasiadas solicitudes" | Guía 11, §4.1; doc 03, D17 |
+
+### 2.9 Teléfono y pausa por contraseñas incorrectas
+
+| Regla | Detalle |
+|---|---|
+| En cada login manda `X-Device-Id`: un UUID creado **una vez** con `Random.secure()` y guardado en `flutter_secure_storage`. No uses MAC, IMEI ni Android ID | Guía 11, §5.8; doc 03, D11; doc 01, DF13 |
+| Manda `X-Device-Name` con el modelo (`device_info_plus`), máximo 100 caracteres y **solo ASCII**: quita acentos y símbolos o el backend responde `400` | Guía 11, §5.8; doc 03, D11 |
+| `429 LOGIN_TEMPORARILY_LOCKED`: "Pausamos los intentos en este teléfono", cuenta regresiva con `retryAfterSeconds`, botón inactivo hasta cero. No muestres intentos restantes | Guía 11, §5.8; doc 03, D13; `7.10–7.11` |
+| La pausa no cierra sesiones: no borres tokens por un `429` | Doc 03, D13 |
+
+### 2.10 Términos y aviso de privacidad
+
+| Regla | Detalle |
+|---|---|
+| Tras cada login y al arrancar, revisa `termsAccepted` de `GET /api/auth/me`; con `false`, solo la pantalla bloqueante del flujo 08 | Guía 11, §5.9; doc 03, D12 |
+| Aceptar: `POST /api/auth/me/terms` con `{ "accepted": true }`. El mismo token sirve después; no renueves | Guía 11, §5.9 |
+| Un solo texto de términos en toda la app (`1.6`, `1.7`, `7.1`, flujo 08). Es borrador hasta que el equipo lo apruebe | Guía 11, §5.9; doc 03, D25 |
+| Cualquier `403 TERMS_ACCEPTANCE_REQUIRED` regresa a esa pantalla | Guía 11, §4.1; flujo 08, `8.6` |
+| El aviso de privacidad debe mencionar que se guarda el modelo del teléfono y un identificador de instalación (solo como HMAC) para la seguridad de la cuenta | Guía 11, §5.8 |
 
 ### 2.8 Seguridad y privacidad en la app
 
@@ -160,9 +197,10 @@ conviene recordar porque cambiaron respecto a versiones anteriores:
 | Tema | Lo vigente |
 |---|---|
 | Registro y perfil | `register`, `GET /api/auth/me` (con `email`) y `PATCH /api/auth/me` existen; se conectan directo |
-| Endpoints | Son 14 (guía 11, §6); la tabla "API" del README del backend también los lista |
+| Endpoints | Son 17 para la app, contando `health` (guía 11, §6); la tabla "API" del README del backend también los lista |
 | Notificaciones *push* | No existen en esta versión: solo QR CoDi y avisos SSE |
-| Documento de arquitectura del frontend | Cuando se escriba, se llamará `05-arquitectura-frontend.md` |
+| Documento de arquitectura del frontend | [`05-arquitectura-frontend.md`](05-arquitectura-frontend.md), escrito el 12 de diciembre de 2026 |
+| Wireframes 01 a 05 | Corregidos el 12 de diciembre de 2026 (PNG y PDF): usa los de la carpeta, no copias viejas. Lista de pantallas en el doc 03, sección 6. |
 | Carpetas de wireframes | `docs/low-fidelity-wireframes/` y `docs/high-fidelity-wireframes/` |
 
 Si encuentras una contradicción nueva, manda la guía 11 del backend y anótala en el documento 03.
@@ -219,8 +257,8 @@ Reglas de diseño que ya sigue todo el backend:
 
 ### 4.3 Base de datos
 
-- Migraciones en `michi-pey-backend/db/migrations/`, numeradas (`0001_schema.sql`, `0002_app_role_privileges.sql`). Un
-  cambio de esquema es un archivo **nuevo** (`0003_...sql`); nunca edites una migración ya aplicada.
+- Migraciones en `michi-pey-backend/db/migrations/`, numeradas (`0001` a `0004`). Un
+  cambio de esquema es un archivo **nuevo** (`0005_...sql`); nunca edites una migración ya aplicada.
 - La API se conecta con el rol `michipey_app`, que solo tiene los permisos que da `0002`. Una tabla nueva necesita sus
   `GRANT` en la misma migración.
 - Las migraciones (y las tablas de Wolverine) se aplican con `dotnet run --project src/MichiPey.Tools -- migrate`. En
@@ -259,16 +297,20 @@ Reglas de diseño que ya sigue todo el backend:
 
 | Tema | Estado | Dónde |
 |---|---|---|
-| Límite de 5 peticiones por minuto **por IP**, compartido por los teléfonos en el mismo Wi-Fi | **Por decidir** entre ambos equipos; la app debe tolerar `429` en el refresh de todos modos | Doc 03, sección 4 |
-| Cuenta bancaria predeterminada en Railway (`seed-bank-account`) | Por confirmar que se corrió; sin ella, crear cuentas falla | Doc 03, sección 5; manual 10 |
-| URL de Railway y credenciales de prueba | Las pasa el backend por canal privado | Guía 11, §1 |
+| Límite por IP compartido por los teléfonos en el mismo Wi-Fi | **Resuelto** (10 de diciembre de 2026): límites separados por ruta y pausa por teléfono | Doc 03, D13 y D17 |
+| Endpoint de administración para pedir aceptar los términos de nuevo | **Opcional, no implementado** hasta que el equipo lo indique; la app ya lo soporta porque maneja el `403` | Guía 11, §5.9 |
+| Ambiente de Railway | **No existe todavía** (12 de diciembre de 2026). Se instala desde cero con el manual 10, que también registra la cuenta bancaria predeterminada. Mientras tanto, prueba contra el ambiente local | Doc 03, sección 5; manual 10 |
+| Texto legal de los términos | **Por aprobar** por el equipo. La frase "sin comisiones" ya está confirmada | Guía 11, §5.9 |
+| Librerías (DF1–DF13) | **Confirmadas** (12 de diciembre de 2026). No cambies ni agregues librerías sin preguntar | Doc 01, sección 7 |
+| Documento de arquitectura | **Escrito** (12 de diciembre de 2026). Quedan 7 puntos menores por decidir; ninguno impide empezar | Doc 05, sección 16 |
+| URL de Railway y credenciales de prueba | Las pasa el backend por canal privado cuando termine la instalación | Guía 11, §1 |
 
 ---
 
 ## 6. Cómo coordinarse sin vernos
 
 - **El contrato vive en la guía 11.** Si la app necesita algo distinto, escríbelo como diferencia nueva en el documento
-  03 (D11, D12…) con el mismo formato: qué se pidió, qué hace el backend, qué cambia en la app, pantalla.
+  03 (D26, D27…) con el mismo formato: qué se pidió, qué hace el backend, qué cambia en la app, pantalla.
 - Si el agente cambia el backend, deja en el mismo documento 03 (o en uno nuevo numerado en `michi-pey-app/docs/`) una
   nota corta: qué cambió, por qué, qué pruebas corrió y qué documentos actualizó.
 - Nunca pongas secretos en esas notas, en mensajes ni en capturas.

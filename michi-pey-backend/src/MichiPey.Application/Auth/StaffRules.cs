@@ -9,12 +9,6 @@ namespace MichiPey.Application.Auth;
 /// </summary>
 public static class StaffRules
 {
-    /// <summary>
-    /// Version of the privacy notice and terms that the app shows before registering (LFPDPPP). The backend
-    /// assigns it: the client cannot claim it accepted another version. Change it when the notice changes.
-    /// </summary>
-    public const string PrivacyNoticeVersion = "2026-11";
-
     /// <summary>Minimum password length (OWASP ASVS 6.2.1 asks for at least 8; we use 12).</summary>
     public const int MinPasswordLength = 12;
 

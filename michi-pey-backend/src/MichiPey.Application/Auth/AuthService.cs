@@ -21,15 +21,37 @@ public sealed class AuthOptions
 /// <param name="DisplayName">Name of the staff user.</param>
 public sealed record SessionTokens(string AccessToken, DateTimeOffset AccessTokenExpiresAt, string RefreshToken, DateTimeOffset RefreshTokenExpiresAt, string DisplayName);
 
+/// <summary>Outcome of a login.</summary>
+public enum LoginOutcome
+{
+    /// <summary>Session opened; see <see cref="LoginResult.Tokens"/>.</summary>
+    Succeeded,
+
+    /// <summary>Wrong e-mail or password (same answer whether the user exists or not).</summary>
+    InvalidCredentials,
+
+    /// <summary>Too many wrong passwords (<see cref="LoginLockPolicy"/>); see <see cref="LoginResult.RetryAfterSeconds"/>.</summary>
+    Locked,
+}
+
+/// <summary>Result of <see cref="AuthService.LoginAsync"/>.</summary>
+/// <param name="Outcome">What happened.</param>
+/// <param name="Tokens">Tokens when the login succeeded.</param>
+/// <param name="RetryAfterSeconds">Seconds to wait when locked; 0 otherwise.</param>
+public sealed record LoginResult(LoginOutcome Outcome, SessionTokens? Tokens, int RetryAfterSeconds);
+
 /// <summary>
 /// Login, refresh and logout of staff users. Registered as <b>scoped</b> (never singleton): every request
 /// gets its own instance, unit of work and repositories.
-/// Refresh tokens rotate on every use; presenting a revoked token is treated as theft and revokes every
-/// session of that user (OWASP A07).
+/// Every login opens a session for that phone (<see cref="StaffSession"/>); refresh tokens rotate inside it.
+/// Presenting a revoked refresh token is treated as theft and revokes every session of that user (OWASP A07).
+/// Wrong passwords lock only the phone that typed them (<see cref="LoginLockPolicy"/>) and never close sessions.
 /// </summary>
 /// <param name="uow">Unit of work.</param>
 /// <param name="users">Staff users.</param>
 /// <param name="refreshTokens">Refresh tokens.</param>
+/// <param name="sessions">Sessions per phone.</param>
+/// <param name="failures">Failed logins.</param>
 /// <param name="hasher">Password hasher.</param>
 /// <param name="accessTokens">JWT issuer.</param>
 /// <param name="tokenFactory">Refresh token factory.</param>
@@ -37,40 +59,65 @@ public sealed record SessionTokens(string AccessToken, DateTimeOffset AccessToke
 /// <param name="options">Lifetimes.</param>
 /// <param name="clock">Clock.</param>
 public sealed class AuthService(
-    IUnitOfWork uow, IStaffUserRepository users, IRefreshTokenRepository refreshTokens, IPasswordHasher hasher, IAccessTokenIssuer accessTokens,
-    IRefreshTokenFactory tokenFactory, IAuditLog audit, AuthOptions options, TimeProvider clock)
+    IUnitOfWork uow, IStaffUserRepository users, IRefreshTokenRepository refreshTokens, IStaffSessionRepository sessions,
+    ILoginFailureRepository failures, IPasswordHasher hasher, IAccessTokenIssuer accessTokens, IRefreshTokenFactory tokenFactory,
+    IAuditLog audit, AuthOptions options, TimeProvider clock)
 {
     /// <summary>Checks the credentials and opens a session.</summary>
     /// <param name="email">E-mail.</param>
     /// <param name="password">Password.</param>
+    /// <param name="device">Phone that is logging in.</param>
     /// <param name="clientIp">Client IP for the audit log.</param>
     /// <param name="cancellationToken">Cancellation.</param>
-    /// <returns>The tokens, or null for wrong credentials (same answer whether the user exists or not).</returns>
-    public async Task<SessionTokens?> LoginAsync(string email, string password, string? clientIp, CancellationToken cancellationToken)
+    /// <returns>
+    /// The tokens; <see cref="LoginOutcome.InvalidCredentials"/> for wrong credentials (same answer whether the user
+    /// exists or not); or <see cref="LoginOutcome.Locked"/> after too many wrong passwords from this phone or for this e-mail.
+    /// </returns>
+    public async Task<LoginResult> LoginAsync(string email, string password, DeviceInfo device, string? clientIp, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(email);
         ArgumentNullException.ThrowIfNull(password);
+        ArgumentNullException.ThrowIfNull(device);
         await uow.BeginAsync(cancellationToken);
+        var now = clock.GetUtcNow();
+
+        // Checked before the password, so a locked phone cannot keep guessing.
+        var stats = await failures.GetStatsAsync(email, device.Key, now - LoginLockPolicy.Window, cancellationToken);
+        if (LoginLockPolicy.LockedUntil(stats) is { } until && until > now)
+        {
+            await audit.WriteAsync(new AuditEntry(null, "LOGIN_LOCKED", "staff_user", null, clientIp), cancellationToken);
+            await uow.CommitAsync(cancellationToken);
+            return new LoginResult(LoginOutcome.Locked, null, LoginLockPolicy.RetryAfterSeconds(until, now));
+        }
+
         var user = await users.FindByEmailAsync(email, cancellationToken);
         if (user is null || !user.IsActive)
         {
             hasher.VerifyDummy(password);
+            await failures.AddAsync(email, device.Key, now, cancellationToken);
             await audit.WriteAsync(new AuditEntry(null, "LOGIN_FAILED", "staff_user", user?.Id, clientIp), cancellationToken);
             await uow.CommitAsync(cancellationToken);
-            return null;
+            return new LoginResult(LoginOutcome.InvalidCredentials, null, 0);
         }
 
         if (!hasher.Verify(password, user.PasswordHash))
         {
+            await failures.AddAsync(email, device.Key, now, cancellationToken);
             await audit.WriteAsync(new AuditEntry(user.Id, "LOGIN_FAILED", "staff_user", user.Id, clientIp), cancellationToken);
             await uow.CommitAsync(cancellationToken);
-            return null;
+            return new LoginResult(LoginOutcome.InvalidCredentials, null, 0);
         }
 
-        var tokens = await OpenSessionAsync(user, cancellationToken);
+        await failures.ClearAsync(email, device.Key, cancellationToken);
+
+        // A new login on the same phone replaces the previous session of that phone; other phones are untouched.
+        await sessions.RevokeDeviceAsync(user.Id, device.Key, now, cancellationToken);
+        var session = new StaffSession(IdGenerator.New(clock), user.Id, device.Key, device.Label, now);
+        await sessions.AddAsync(session, cancellationToken);
+        var (tokens, _) = await CreateTokensAsync(user, session.Id, cancellationToken);
         await audit.WriteAsync(new AuditEntry(user.Id, "LOGIN_SUCCEEDED", "staff_user", user.Id, clientIp), cancellationToken);
         await uow.CommitAsync(cancellationToken);
-        return tokens;
+        return new LoginResult(LoginOutcome.Succeeded, tokens, 0);
     }
 
     /// <summary>Exchanges a refresh token for a new pair (rotation).</summary>
@@ -90,9 +137,17 @@ public sealed class AuthService(
             return null;
         }
 
+        // A token closed by a logout or by a new login on the same phone is just no longer valid. Only a token
+        // that was already rotated means two copies exist (theft): then every session of the user is closed.
+        if (stored.RevokedAt is not null && stored.ReplacedById is null)
+        {
+            await uow.RollbackAsync(cancellationToken);
+            return null;
+        }
+
         if (stored.RevokedAt is not null)
         {
-            await refreshTokens.RevokeAllAsync(stored.StaffUserId, now, cancellationToken);
+            await sessions.RevokeAllAsync(stored.StaffUserId, now, cancellationToken);
             await audit.WriteAsync(new AuditEntry(stored.StaffUserId, "REFRESH_TOKEN_REUSED", "staff_user", stored.StaffUserId, clientIp), cancellationToken);
             await uow.CommitAsync(cancellationToken);
             return null;
@@ -106,13 +161,26 @@ public sealed class AuthService(
             return null;
         }
 
-        var (tokens, newId) = await CreateTokensAsync(user, cancellationToken);
+        var sessionId = stored.SessionId;
+        if (sessionId is { } existing)
+        {
+            await sessions.TouchAsync(existing, now, cancellationToken);
+        }
+        else
+        {
+            // Token issued before sessions existed: it becomes a session keyed by the client address.
+            var session = new StaffSession(IdGenerator.New(clock), user.Id, DeviceInfo.From(null, null, clientIp).Key, null, now);
+            await sessions.AddAsync(session, cancellationToken);
+            sessionId = session.Id;
+        }
+
+        var (tokens, newId) = await CreateTokensAsync(user, sessionId.Value, cancellationToken);
         await refreshTokens.RevokeAsync(stored.Id, now, newId, cancellationToken);
         await uow.CommitAsync(cancellationToken);
         return tokens;
     }
 
-    /// <summary>Revokes the refresh token of the current session. Always succeeds (no information leak).</summary>
+    /// <summary>Closes the session of this phone (its refresh tokens included). Always succeeds (no information leak).</summary>
     /// <param name="staffUserId">Authenticated user.</param>
     /// <param name="refreshToken">Refresh token of the session.</param>
     /// <param name="clientIp">Client IP for the audit log.</param>
@@ -124,22 +192,25 @@ public sealed class AuthService(
         var stored = await refreshTokens.GetByHashForUpdateAsync(tokenFactory.Hash(refreshToken), cancellationToken);
         if (stored is not null && stored.StaffUserId == staffUserId && stored.RevokedAt is null)
         {
-            await refreshTokens.RevokeAsync(stored.Id, clock.GetUtcNow(), null, cancellationToken);
+            var now = clock.GetUtcNow();
+            await refreshTokens.RevokeAsync(stored.Id, now, null, cancellationToken);
+            if (stored.SessionId is { } sessionId)
+            {
+                await sessions.RevokeAsync(sessionId, now, cancellationToken);
+            }
+
             await audit.WriteAsync(new AuditEntry(staffUserId, "LOGOUT", "staff_user", staffUserId, clientIp), cancellationToken);
         }
 
         await uow.CommitAsync(cancellationToken);
     }
 
-    private async Task<SessionTokens> OpenSessionAsync(StaffUser user, CancellationToken cancellationToken) =>
-        (await CreateTokensAsync(user, cancellationToken)).Tokens;
-
-    private async Task<(SessionTokens Tokens, Guid RefreshTokenId)> CreateTokensAsync(StaffUser user, CancellationToken cancellationToken)
+    private async Task<(SessionTokens Tokens, Guid RefreshTokenId)> CreateTokensAsync(StaffUser user, Guid sessionId, CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
         var (token, hash) = tokenFactory.Create();
-        var record = new RefreshTokenRecord(IdGenerator.New(clock), user.Id, hash, now, now + options.RefreshTokenLifetime, null);
-        var access = accessTokens.Issue(user, record.Id, now);
+        var record = new RefreshTokenRecord(IdGenerator.New(clock), user.Id, hash, now, now + options.RefreshTokenLifetime, null, sessionId);
+        var access = accessTokens.Issue(user, sessionId, now);
         await refreshTokens.AddAsync(record, cancellationToken);
         return (new SessionTokens(access.Token, access.ExpiresAt, token, record.ExpiresAt, user.DisplayName), record.Id);
     }

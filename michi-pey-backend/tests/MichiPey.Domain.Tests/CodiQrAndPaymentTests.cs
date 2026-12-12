@@ -70,11 +70,23 @@ public sealed class CodiQrAttemptTests
         attempt.IsWatched(SentAt.AddMinutes(25), QrTimings.Default).ShouldBeFalse();
     }
 
-    [Fact]
-    public void Replaced_qrs_are_not_watched()
+    [Theory]
+    [InlineData(QrAttemptStatus.Replaced)]
+    [InlineData(QrAttemptStatus.Cancelled)]
+    public void Replaced_and_cancelled_qrs_are_watched_while_they_can_be_paid(QrAttemptStatus reason)
     {
         var attempt = NewAttempt();
-        attempt.Burn(QrAttemptStatus.Replaced, SentAt.AddMinutes(1));
+        attempt.Burn(reason, SentAt.AddMinutes(1));
+
+        attempt.IsWatched(SentAt.AddMinutes(2), QrTimings.Default).ShouldBeTrue("Pey cannot revoke a QR");
+        attempt.IsWatched(SentAt.AddMinutes(25), QrTimings.Default).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Paid_qrs_are_not_watched()
+    {
+        var attempt = NewAttempt();
+        attempt.MarkPaid(SentAt.AddMinutes(1));
 
         attempt.IsWatched(SentAt.AddMinutes(2), QrTimings.Default).ShouldBeFalse();
     }
@@ -194,6 +206,16 @@ public sealed class PaymentRulesTests
         bill.Cancel(Now);
 
         PaymentRules.Decide(bill, attempt, 50m).UnexpectedReason.ShouldBe(UnexpectedPaymentReason.BillCancelled);
+    }
+
+    [Fact]
+    public void Payment_of_a_pending_person_after_closing_is_flagged()
+    {
+        var (bill, attempt) = Setup();
+        bill.MarkParticipantPaid(bill.Participants[1].Id, Now, Now);
+        bill.Close(Now);
+
+        PaymentRules.Decide(bill, attempt, 50m).ShouldBe(new PaymentDecision(false, UnexpectedPaymentReason.BillClosed));
     }
 
     [Fact]

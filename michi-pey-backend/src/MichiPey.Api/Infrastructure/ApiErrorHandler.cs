@@ -49,10 +49,12 @@ internal sealed partial class ApiErrorHandler(IProblemDetailsService problems, I
     internal static int StatusFor(string code) => code switch
     {
         DomainErrors.ParticipantNotFound => StatusCodes.Status404NotFound,
-        DomainErrors.BillNotOpen or DomainErrors.BillHasPayments or DomainErrors.ParticipantAlreadyPaid or DomainErrors.QrAttemptNotActive
+        DomainErrors.BillNotOpen or DomainErrors.BillHasPayments or DomainErrors.BillHasNoPayments or DomainErrors.ParticipantAlreadyPaid
+            or DomainErrors.QrAttemptNotActive
             => StatusCodes.Status409Conflict,
         DomainErrors.QrRequestedTooSoon => StatusCodes.Status429TooManyRequests,
         DomainErrors.EmailAlreadyInUse => StatusCodes.Status409Conflict,
+        DomainErrors.TermsAcceptanceRequired => StatusCodes.Status403Forbidden,
         _ => StatusCodes.Status422UnprocessableEntity,
     };
 

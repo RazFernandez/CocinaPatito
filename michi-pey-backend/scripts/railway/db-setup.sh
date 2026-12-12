@@ -10,6 +10,11 @@
 #   4. applies the migrations and the Wolverine storage (MichiPey.Tools migrate, as michipey_owner);
 #   5. registers the receiving bank account and the first staff user (provision/railway.env).
 #
+# With --reset-password it only runs check 1 and then changes the password of one staff user (hidden input):
+#
+#   vagrant ssh                                                # then, inside the container:
+#   bash /vagrant/scripts/railway/db-setup.sh --reset-password
+#
 # Every step can run again: run it after every new migration (db/migrations), before deploying.
 # The connection goes over the Internet through Railway's TCP proxy, always with TLS (sslmode=require).
 set -Eeuo pipefail
@@ -19,6 +24,8 @@ readonly RAILWAY_INPUT="${MICHIPEY_DIR}/provision/railway.env"
 readonly SECRETS_FILE="${MICHIPEY_DIR}/provision/railway/secrets.env"
 readonly DB_NAME="michipey"
 readonly DB_OWNER_USER="michipey_owner"
+readonly MODE="${1:-}"
+[[ -z "${MODE}" || "${MODE}" == "--reset-password" ]] || die "Unknown option: ${MODE} (only --reset-password)"
 
 load_env_file "${RAILWAY_INPUT}" || die "provision/railway.env not found (step 4 of the guide)."
 load_env_file "${SECRETS_FILE}" || die "provision/railway/secrets.env not found. Run first: bash /vagrant/scripts/railway/prepare.sh"
@@ -56,6 +63,7 @@ version="$(sql_value -c 'SHOW server_version_num;')" || die "Cannot connect. Is 
 log_ok "PostgreSQL $(sql_value -c 'SHOW server_version;'), superuser ${PGUSER}, TLS on"
 
 # ================================================================= 2 =========
+prepare_roles_and_database() {
 step "2/5 Roles ${DB_OWNER_USER} and ${MICHIPEY_APP_DB_ROLE}"
 for role in "${DB_OWNER_USER}" "${MICHIPEY_APP_DB_ROLE}"; do
   if [[ "$(sql_value -v name="${role}" <<< "SELECT count(*) FROM pg_roles WHERE rolname = :'name';")" == "0" ]]; then
@@ -83,6 +91,10 @@ GRANT CONNECT, TEMPORARY ON DATABASE :"db" TO :"app";
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 SQL
 log_ok "database ${DB_NAME} ready"
+}
+if [[ -z "${MODE}" ]]; then
+  prepare_roles_and_database
+fi
 
 # ========================================================== 4 and 5 =========
 # MichiPey.Tools connects as the owner, with TLS required. Only the variables it needs are exported, and
@@ -100,6 +112,13 @@ log_ok "database ${DB_NAME} ready"
   cd "${MICHIPEY_DIR}"
   tools() { dotnet run --project src/MichiPey.Tools -c Debug -- "$@"; }
 
+  if [[ "${MODE}" == "--reset-password" ]]; then
+    step "Password of a staff user (MichiPey.Tools reset-password)"
+    prompt_staff_password
+    tools reset-password
+    exit 0
+  fi
+
   step "4/5 Migrations and Wolverine storage (MichiPey.Tools migrate)"
   tools migrate
   log_ok "schema michipey up to date"
@@ -116,6 +135,11 @@ log_ok "database ${DB_NAME} ready"
     log_warn "STAFF_EMAIL or STAFF_PASSWORD is empty in provision/railway.env: no staff user created"
   fi
 )
+
+if [[ "${MODE}" == "--reset-password" ]]; then
+  log_ok "Done. Turn Public Access OFF again on the Postgres service (step 7.5 of the guide)."
+  exit 0
+fi
 
 log_step "Railway database ready"
 cat <<EOF

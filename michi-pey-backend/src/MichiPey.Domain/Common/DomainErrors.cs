@@ -24,11 +24,14 @@ public static class DomainErrors
     /// <summary>Title or label is empty or too long.</summary>
     public const string InvalidText = "INVALID_TEXT";
 
-    /// <summary>The bill is not open (settled or cancelled).</summary>
+    /// <summary>The bill is not open (settled, cancelled or closed).</summary>
     public const string BillNotOpen = "BILL_NOT_OPEN";
 
     /// <summary>The bill already has payments and cannot be cancelled.</summary>
     public const string BillHasPayments = "BILL_HAS_PAYMENTS";
+
+    /// <summary>Nobody has paid yet: the bill is cancelled, not closed.</summary>
+    public const string BillHasNoPayments = "BILL_HAS_NO_PAYMENTS";
 
     /// <summary>The participant does not belong to the bill.</summary>
     public const string ParticipantNotFound = "PARTICIPANT_NOT_FOUND";
@@ -48,7 +51,7 @@ public static class DomainErrors
     /// <summary>The e-mail address is not valid.</summary>
     public const string InvalidEmail = "INVALID_EMAIL";
 
-    /// <summary>The password does not meet the length policy (12 to 128 characters).</summary>
+    /// <summary>The password does not meet the policy (12 to 128 characters, no line breaks or tabs).</summary>
     public const string WeakPassword = "WEAK_PASSWORD";
 
     /// <summary>The privacy notice and terms were not accepted.</summary>
@@ -59,4 +62,13 @@ public static class DomainErrors
 
     /// <summary>The current password is missing or wrong (required to change the e-mail address).</summary>
     public const string InvalidCurrentPassword = "INVALID_CURRENT_PASSWORD";
+
+    /// <summary>The new e-mail address is the one the user already has.</summary>
+    public const string EmailUnchanged = "EMAIL_UNCHANGED";
+
+    /// <summary>The user has not accepted the terms and privacy notice; only the profile and accepting them are allowed.</summary>
+    public const string TermsAcceptanceRequired = "TERMS_ACCEPTANCE_REQUIRED";
+
+    /// <summary>Too many wrong passwords from this phone or for this e-mail; wait and try again.</summary>
+    public const string LoginTemporarilyLocked = "LOGIN_TEMPORARILY_LOCKED";
 }

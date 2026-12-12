@@ -11,6 +11,9 @@ public enum BillStatus
 
     /// <summary>Cancelled by the staff before any payment.</summary>
     Cancelled = 3,
+
+    /// <summary>Ended by the staff with at least one payment and somebody still pending.</summary>
+    Closed = 4,
 }
 
 /// <summary>Payment status of one participant.</summary>

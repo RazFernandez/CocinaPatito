@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "MichiPey · pruebas funcionales",
-    "description": "Pruebas funcionales del backend MichiPey. Cada petición trae sus verificaciones (pestaña Scripts).\n\nLa colección no guarda variables: todas viven en los entornos `MichiPey · develop`, `MichiPey · staging` y `MichiPey · production` (archivos *.postman_environment.json de esta misma carpeta). Seleccionen uno antes de ejecutar; sin entorno de MichiPey, ninguna petición sale.\n\nEn el entorno, columna **Current value** (no en Initial value), llenen `staffEmail` y `staffPassword` (en develop, los DEV_STAFF_* de michipey.env) y, en develop, `webhookSecret` (PEY_WEBHOOK_SECRET).\n\nProtecciones: `allowWrites` y `allowFakeWebhooks` deciden qué se permite en cada entorno. En production las dos son \"false\": solo corren lecturas, login, refresh y logout (ni registro ni cambios de perfil).\n\nEn develop, ejecuten las carpetas 1 a 5 en orden con el Runner. La carpeta 6 crea un QR real en Pey: ejecútenla aparte. La carpeta 7 crea un usuario de prueba y tarda cerca de 2 minutos: ejecútenla aparte.",
+    "description": "Pruebas funcionales del backend MichiPey. Cada petición trae sus verificaciones (pestaña Scripts).\n\nLa colección no guarda variables: todas viven en los entornos `MichiPey · develop`, `MichiPey · staging` y `MichiPey · production` (archivos *.postman_environment.json de esta misma carpeta). Seleccionen uno antes de ejecutar; sin entorno de MichiPey, ninguna petición sale.\n\nEn el entorno, columna **Current value** (no en Initial value), llenen `staffEmail` y `staffPassword` (en develop, los DEV_STAFF_* de michipey.env) y, en develop, `webhookSecret` (PEY_WEBHOOK_SECRET).\n\nProtecciones: `allowWrites` y `allowFakeWebhooks` deciden qué se permite en cada entorno. En production las dos son \"false\": solo corren lecturas, login, refresh y logout (ni registro ni cambios de perfil).\n\nEn develop, ejecuten las carpetas 1 a 5 en orden con el Runner. La carpeta 6 crea un QR real en Pey: ejecútenla aparte. La carpeta 7 crea un usuario de prueba; la 8 crea otro y prueba el bloqueo por teléfono. Ejecútenlas como máximo una vez por minuto (registro: 5 por minuto por IP).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -37,6 +37,10 @@
           "  if (pm.environment.get(\"allowFakeWebhooks\") !== \"true\") { skip(\"allowFakeWebhooks\", \"webhooks de prueba\"); }",
           "} else if (pm.request.method !== \"GET\" && ![\"/api/auth/login\", \"/api/auth/refresh\", \"/api/auth/logout\"].includes(path)) {",
           "  if (pm.environment.get(\"allowWrites\") !== \"true\") { skip(\"allowWrites\", \"crear ni modificar datos\"); }",
+          "}",
+          "// Installation id of this \"phone\" (X-Device-Id): created once per environment, like the app does at install.",
+          "if (!pm.environment.get(\"deviceId\")) {",
+          "  pm.environment.set(\"deviceId\", pm.variables.replaceIn(\"{{$guid}}\"));",
           "}"
         ]
       }
@@ -118,6 +122,14 @@
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "X-Device-Id",
+                "value": "{{deviceId}}"
+              },
+              {
+                "key": "X-Device-Name",
+                "value": "Postman - QA"
               }
             ],
             "url": {
@@ -196,7 +208,53 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
-                  "pm.test(\"trae id y displayName\", () => { const me = pm.response.json(); pm.expect(me.id).to.be.a(\"string\"); pm.expect(me.displayName).to.be.a(\"string\"); });"
+                  "pm.test(\"trae id, displayName y termsAccepted\", () => { const me = pm.response.json(); pm.expect(me.id).to.be.a(\"string\"); pm.expect(me.displayName).to.be.a(\"string\"); pm.expect(me.termsAccepted).to.be.a(\"boolean\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Aceptar términos (si faltaban)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me/terms",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me",
+                "terms"
+              ]
+            },
+            "description": "Los usuarios creados con seed-staff empiezan sin términos aceptados: sin esto, todo lo demás responde 403 TERMS_ACCEPTANCE_REQUIRED. Aceptar otra vez no cambia nada.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accepted\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"términos aceptados\", () => pm.expect(pm.response.json().termsAccepted).to.eql(true));"
                 ]
               }
             }
@@ -466,6 +524,38 @@
           ]
         },
         {
+          "name": "Cerrar sin pagos -> 409",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/bills/{{billId}}/close",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bills",
+                "{{billId}}",
+                "close"
+              ]
+            },
+            "description": "Cerrar es para cobros donde ya pagó alguien y faltan personas. Sin pagos, se cancela."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"code BILL_HAS_NO_PAYMENTS\", () => pm.expect(pm.response.json().code).to.eql(\"BILL_HAS_NO_PAYMENTS\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Cancelar la cuenta",
           "request": {
             "method": "POST",
@@ -568,6 +658,41 @@
                 "exec": [
                   "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
                   "pm.test(\"no aparece\", () => pm.expect(pm.response.json().map(b => b.id)).to.not.include(pm.environment.get(\"billId\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pagos por revisar",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/payments/alerts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "payments",
+                "alerts"
+              ]
+            },
+            "description": "Pagos que no coinciden, de las cuentas de este usuario, de los últimos 7 días. Lo normal es una lista vacía."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const alerts = pm.response.json();",
+                  "pm.test(\"es una lista de máximo 50\", () => { pm.expect(alerts).to.be.an(\"array\"); pm.expect(alerts.length).to.be.at.most(50); });",
+                  "pm.test(\"cada aviso trae cobro, persona, motivo y montos\", () => alerts.forEach(a =>",
+                  "  pm.expect(a).to.have.all.keys(\"id\", \"billId\", \"billTitle\", \"participantLabel\", \"reason\", \"amountPaid\", \"amountExpected\", \"paidAt\")));"
                 ]
               }
             }
@@ -1324,7 +1449,7 @@
           ]
         }
       ],
-      "description": "Login y refresh comparten un límite de 5 intentos por minuto: si corren la colección dos veces seguidas, esperen un minuto."
+      "description": "Al reusar un refresh token que ya se renovó, se cierran todas las sesiones del usuario (posible robo). Un refresh token cerrado por logout o por un login nuevo en el mismo teléfono solo responde 401."
     },
     {
       "name": "6. Con Pey (crea un QR real)",
@@ -1555,8 +1680,6 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// Respeta el límite de 5 por minuto por IP (login, refresh, registro y perfil).",
-                  "setTimeout(() => {}, 12500);",
                   "const chars = \"abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789\";",
                   "let password = \"\";",
                   "for (let i = 0; i < 20; i++) { password += chars[Math.floor(Math.random() * chars.length)]; }",
@@ -1575,7 +1698,8 @@
                   "const me = pm.response.json();",
                   "pm.test(\"guarda el correo en minúsculas\", () => pm.expect(me.email).to.eql(pm.environment.get(\"newStaffEmail\").toLowerCase()));",
                   "pm.test(\"Location apunta a /api/auth/me\", () => pm.expect(pm.response.headers.get(\"Location\")).to.eql(\"/api/auth/me\"));",
-                  "pm.environment.set(\"newStaffEmail\", me.email);"
+                  "pm.environment.set(\"newStaffEmail\", me.email);",
+                  "pm.test(\"registrarse acepta los términos\", () => pm.expect(me.termsAccepted).to.eql(true));"
                 ]
               }
             }
@@ -1616,16 +1740,6 @@
             }
           },
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "// Respeta el límite de 5 por minuto por IP (login, refresh, registro y perfil).",
-                  "setTimeout(() => {}, 12500);"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -1674,16 +1788,6 @@
           },
           "event": [
             {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "// Respeta el límite de 5 por minuto por IP (login, refresh, registro y perfil).",
-                  "setTimeout(() => {}, 12500);"
-                ]
-              }
-            },
-            {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
@@ -1703,6 +1807,14 @@
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "X-Device-Id",
+                "value": "{{deviceId}}"
+              },
+              {
+                "key": "X-Device-Name",
+                "value": "Postman - QA"
               }
             ],
             "url": {
@@ -1730,16 +1842,6 @@
             }
           },
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "// Respeta el límite de 5 por minuto por IP (login, refresh, registro y perfil).",
-                  "setTimeout(() => {}, 12500);"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -1818,22 +1920,147 @@
           },
           "event": [
             {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "// Respeta el límite de 5 por minuto por IP (login, refresh, registro y perfil).",
-                  "setTimeout(() => {}, 12500);"
-                ]
-              }
-            },
-            {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
                   "pm.test(\"nombre nuevo\", () => pm.expect(pm.response.json().displayName).to.eql(\"Usuario de prueba editado\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cambiar al mismo correo -> 422",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
+            },
+            "description": "La app muestra: «La acción no es posible: ese ya es tu correo».",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{newStaffEmail}}\",\n  \"currentPassword\": \"{{newStaffPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"code EMAIL_UNCHANGED\", () => pm.expect(pm.response.json().code).to.eql(\"EMAIL_UNCHANGED\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Aceptar términos con false -> 422",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me/terms",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me",
+                "terms"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accepted\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"code TERMS_NOT_ACCEPTED\", () => pm.expect(pm.response.json().code).to.eql(\"TERMS_NOT_ACCEPTED\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Aceptar términos otra vez -> 200",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me/terms",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me",
+                "terms"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accepted\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"sigue aceptado\", () => pm.expect(pm.response.json().termsAccepted).to.eql(true));"
                 ]
               }
             }
@@ -1871,16 +2098,6 @@
             }
           },
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "// Respeta el límite de 5 por minuto por IP (login, refresh, registro y perfil).",
-                  "setTimeout(() => {}, 12500);"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -1925,16 +2142,6 @@
             }
           },
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "// Respeta el límite de 5 por minuto por IP (login, refresh, registro y perfil).",
-                  "setTimeout(() => {}, 12500);"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -2065,6 +2272,79 @@
           ]
         },
         {
+          "name": "No puede cerrar la cuenta de otro usuario -> 404",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/bills/{{billId}}/close",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "bills",
+                "{{billId}}",
+                "close"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"billId\")) {",
+                  "  console.log(\"Se salta \\\"\" + pm.info.requestName + \"\\\": no hay cuenta de la carpeta 2\");",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"code BILL_NOT_FOUND\", () => pm.expect(pm.response.json().code).to.eql(\"BILL_NOT_FOUND\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sus pagos por revisar: ninguno",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/payments/alerts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "payments",
+                "alerts"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"lista vacía\", () => pm.expect(pm.response.json()).to.eql([]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Sus cuentas abiertas: ninguna",
           "request": {
             "method": "GET",
@@ -2100,7 +2380,457 @@
           ]
         }
       ],
-      "description": "Crea un usuario de prueba nuevo en cada ejecución (correo QA-<número>@example.com) y deja la sesión de ese usuario en accessToken. Tarda cerca de 2 minutos: cada petición espera 12.5 s por el límite de 5 por minuto por IP. Ejecútenla aparte, al menos un minuto después de las carpetas 1 a 5. En production no corre (allowWrites es \"false\")."
+      "description": "Crea un usuario de prueba nuevo en cada ejecución (correo QA-<número>@example.com) y deja la sesión de ese usuario en accessToken. Ejecútenla después de las carpetas 1 a 5. En production no corre (allowWrites es \"false\")."
+    },
+    {
+      "name": "8. Bloqueo por teléfono",
+      "item": [
+        {
+          "name": "Registrar un usuario para el bloqueo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"displayName\": \"Prueba de bloqueo\",\n  \"email\": \"{{lockStaffEmail}}\",\n  \"password\": \"{{newStaffPassword}}\",\n  \"acceptedTerms\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set(\"lockStaffEmail\", `lock-${Date.now()}@example.com`);",
+                  "pm.environment.set(\"otherDeviceId\", pm.variables.replaceIn(\"{{$guid}}\"));",
+                  "if (!pm.environment.get(\"newStaffPassword\")) { pm.environment.set(\"newStaffPassword\", \"una-contraseña-larga-\" + Date.now()); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Contraseña incorrecta 1 de 5 -> 401",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Device-Id",
+                "value": "{{deviceId}}"
+              },
+              {
+                "key": "X-Device-Name",
+                "value": "Postman - QA"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{lockStaffEmail}}\",\n  \"password\": \"incorrecta-{{$randomInt}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"code INVALID_CREDENTIALS\", () => pm.expect(pm.response.json().code).to.eql(\"INVALID_CREDENTIALS\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Contraseña incorrecta 2 de 5 -> 401",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Device-Id",
+                "value": "{{deviceId}}"
+              },
+              {
+                "key": "X-Device-Name",
+                "value": "Postman - QA"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{lockStaffEmail}}\",\n  \"password\": \"incorrecta-{{$randomInt}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"code INVALID_CREDENTIALS\", () => pm.expect(pm.response.json().code).to.eql(\"INVALID_CREDENTIALS\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Contraseña incorrecta 3 de 5 -> 401",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Device-Id",
+                "value": "{{deviceId}}"
+              },
+              {
+                "key": "X-Device-Name",
+                "value": "Postman - QA"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{lockStaffEmail}}\",\n  \"password\": \"incorrecta-{{$randomInt}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"code INVALID_CREDENTIALS\", () => pm.expect(pm.response.json().code).to.eql(\"INVALID_CREDENTIALS\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Contraseña incorrecta 4 de 5 -> 401",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Device-Id",
+                "value": "{{deviceId}}"
+              },
+              {
+                "key": "X-Device-Name",
+                "value": "Postman - QA"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{lockStaffEmail}}\",\n  \"password\": \"incorrecta-{{$randomInt}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"code INVALID_CREDENTIALS\", () => pm.expect(pm.response.json().code).to.eql(\"INVALID_CREDENTIALS\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Contraseña incorrecta 5 de 5 -> 401",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Device-Id",
+                "value": "{{deviceId}}"
+              },
+              {
+                "key": "X-Device-Name",
+                "value": "Postman - QA"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{lockStaffEmail}}\",\n  \"password\": \"incorrecta-{{$randomInt}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"code INVALID_CREDENTIALS\", () => pm.expect(pm.response.json().code).to.eql(\"INVALID_CREDENTIALS\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Contraseña correcta en el mismo teléfono -> 429",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Device-Id",
+                "value": "{{deviceId}}"
+              },
+              {
+                "key": "X-Device-Name",
+                "value": "Postman - QA"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{lockStaffEmail}}\",\n  \"password\": \"{{newStaffPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 429\", () => pm.response.to.have.status(429));",
+                  "pm.test(\"code LOGIN_TEMPORARILY_LOCKED\", () => pm.expect(pm.response.json().code).to.eql(\"LOGIN_TEMPORARILY_LOCKED\"));",
+                  "pm.test(\"trae Retry-After\", () => pm.response.to.have.header(\"Retry-After\"));",
+                  "pm.test(\"espera 5 minutos o menos\", () => pm.expect(pm.response.json().retryAfterSeconds).to.be.within(1, 300));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Contraseña correcta en otro teléfono -> 200",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Device-Id",
+                "value": "{{otherDeviceId}}"
+              },
+              {
+                "key": "X-Device-Name",
+                "value": "Postman - otro telefono"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{lockStaffEmail}}\",\n  \"password\": \"{{newStaffPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"abre sesión\", () => pm.expect(pm.response.json().accessToken).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": "Cinco contraseñas incorrectas desde un teléfono (X-Device-Id) bloquean solo ese teléfono 5 minutos para ese correo; otro teléfono entra normal y ninguna sesión abierta se cierra. Crea un usuario nuevo en cada ejecución. En production no corre."
     }
   ]
 }

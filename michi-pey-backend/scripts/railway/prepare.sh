@@ -26,7 +26,12 @@ name_ok() { [[ "$1" =~ ^[A-Za-z0-9_-]+$ ]]; }
 name_ok "${RAILWAY_POSTGRES_SERVICE:-}" || die "RAILWAY_POSTGRES_SERVICE must be the exact service name (letters, digits, - or _)."
 name_ok "${RAILWAY_RABBITMQ_SERVICE:-}" || die "RAILWAY_RABBITMQ_SERVICE must be the exact service name (letters, digits, - or _)."
 [[ -n "${PEY_API_KEY:-}" ]] || log_warn "PEY_API_KEY is empty: the API will answer 503 PEY_NOT_CONFIGURED when issuing a QR."
-[[ -n "${PEY_WEBHOOK_SECRET:-}" ]] || log_warn "PEY_WEBHOOK_SECRET is empty: every webhook will be rejected until you add it (step 9)."
+[[ -n "${PEY_WEBHOOK_SECRET:-}" ]] || log_warn "PEY_WEBHOOK_SECRET is empty: every webhook will be rejected until you add it (step 10; normal the first time)."
+[[ -n "${PEY_BANK_ACCOUNT_ID:-}" ]] || log_warn "PEY_BANK_ACCOUNT_ID is empty: no receiving account will be registered and nobody will be able to create a bill."
+[[ -n "${STAFF_EMAIL:-}" && -n "${STAFF_PASSWORD:-}" ]] || log_warn "STAFF_EMAIL or STAFF_PASSWORD is empty: db-setup.sh will not create the first user."
+if [[ -n "${STAFF_PASSWORD:-}" ]] && (( ${#STAFF_PASSWORD} < 12 )); then
+  die "STAFF_PASSWORD must have at least 12 characters."
+fi
 if [[ -n "${PEY_WEBHOOK_SECRET:-}" && "${PEY_WEBHOOK_SECRET}" != whsec_* ]]; then
   die "PEY_WEBHOOK_SECRET must start with whsec_ (copy it exactly as Pey shows it)."
 fi

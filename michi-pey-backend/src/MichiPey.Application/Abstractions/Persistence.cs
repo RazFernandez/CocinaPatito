@@ -184,7 +184,27 @@ public interface IPaymentRepository
     /// <param name="cancellationToken">Cancellation.</param>
     /// <returns>False when it already existed.</returns>
     Task<bool> TryAddAsync(PaymentRecord payment, CancellationToken cancellationToken);
+
+    /// <summary>Flagged payments of the bills created by the user, newest first.</summary>
+    /// <param name="staffUserId">Authenticated staff user.</param>
+    /// <param name="since">Only payments recorded after this time.</param>
+    /// <param name="limit">Maximum rows.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    Task<IReadOnlyList<PaymentAlert>> ListAlertsAsync(Guid staffUserId, DateTimeOffset since, int limit, CancellationToken cancellationToken);
 }
+
+/// <summary>A payment that arrived but does not match the bill; the staff must check it (<c>GET /api/payments/alerts</c>).</summary>
+/// <param name="Id">Payment identifier.</param>
+/// <param name="BillId">Bill.</param>
+/// <param name="BillTitle">Title of the bill.</param>
+/// <param name="ParticipantLabel">Person whose QR was paid.</param>
+/// <param name="Reason">AMOUNT_MISMATCH, OVERPAID, ALREADY_PAID, BILL_CANCELLED or BILL_CLOSED.</param>
+/// <param name="AmountPaid">Amount received.</param>
+/// <param name="AmountExpected">Share of that person.</param>
+/// <param name="PaidAt">Payment time.</param>
+public sealed record PaymentAlert(
+    Guid Id, Guid BillId, string BillTitle, string ParticipantLabel, string Reason, decimal AmountPaid, decimal AmountExpected,
+    DateTimeOffset PaidAt);
 
 /// <summary>A payment row.</summary>
 /// <param name="Id">Identifier.</param>
@@ -302,16 +322,29 @@ public interface IStaffUserRepository
     /// <summary>Inserts a user; the e-mail is encrypted and hashed by the implementation.</summary>
     /// <param name="user">User.</param>
     /// <param name="email">E-mail address.</param>
+    /// <param name="termsAcceptedAt">When the user accepted the terms and privacy notice; null when not yet (seeded users).</param>
     /// <param name="cancellationToken">Cancellation.</param>
-    Task AddAsync(StaffUser user, string email, CancellationToken cancellationToken);
+    Task AddAsync(StaffUser user, string email, DateTimeOffset? termsAcceptedAt, CancellationToken cancellationToken);
 
-    /// <summary>Records the acceptance of the privacy notice (LFPDPPP).</summary>
+    /// <summary>Appends one acceptance of the terms and privacy notice to the history (LFPDPPP evidence).</summary>
     /// <param name="userId">User identifier.</param>
-    /// <param name="noticeVersion">Version of the notice.</param>
     /// <param name="acceptedAt">Acceptance time.</param>
-    /// <param name="clientIp">Client IP; stored only as a keyed hash. Null when there is none (seed).</param>
+    /// <param name="clientIp">Client IP; stored only as a keyed hash.</param>
     /// <param name="cancellationToken">Cancellation.</param>
-    Task AddPrivacyConsentAsync(Guid userId, string noticeVersion, DateTimeOffset acceptedAt, string? clientIp, CancellationToken cancellationToken);
+    Task AddPrivacyConsentAsync(Guid userId, DateTimeOffset acceptedAt, string? clientIp, CancellationToken cancellationToken);
+
+    /// <summary>Sets the terms flag of an active user that has not accepted yet.</summary>
+    /// <param name="id">User identifier.</param>
+    /// <param name="acceptedAt">Acceptance time.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>True when the flag changed; false when it was already set or the user is not active.</returns>
+    Task<bool> AcceptTermsAsync(Guid id, DateTimeOffset acceptedAt, CancellationToken cancellationToken);
+
+    /// <summary>Reads the terms flag of an active user.</summary>
+    /// <param name="id">User identifier.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>The flag, or null when the user does not exist, is disabled or deleted.</returns>
+    Task<bool?> GetTermsAcceptedAsync(Guid id, CancellationToken cancellationToken);
 
     /// <summary>Reads the profile of an active user, decrypting the e-mail address.</summary>
     /// <param name="id">User identifier.</param>
@@ -325,6 +358,12 @@ public interface IStaffUserRepository
     /// <param name="cancellationToken">Cancellation.</param>
     Task UpdateDisplayNameAsync(Guid id, string displayName, CancellationToken cancellationToken);
 
+    /// <summary>Replaces the password hash (administrator command).</summary>
+    /// <param name="id">User identifier.</param>
+    /// <param name="passwordHash">Argon2id hash.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    Task UpdatePasswordHashAsync(Guid id, string passwordHash, CancellationToken cancellationToken);
+
     /// <summary>Changes the e-mail address; the implementation encrypts it and recomputes its hash.</summary>
     /// <param name="id">User identifier.</param>
     /// <param name="email">New address, already normalised.</param>
@@ -336,7 +375,11 @@ public interface IStaffUserRepository
 /// <param name="Id">Identifier.</param>
 /// <param name="DisplayName">Name shown in the app.</param>
 /// <param name="Email">E-mail address, decrypted.</param>
-public sealed record StaffProfile(Guid Id, string DisplayName, string Email);
+/// <param name="TermsAccepted">
+/// True when the user accepted the terms and privacy notice. While false, the API only answers the profile,
+/// the acceptance of the terms, refresh and logout.
+/// </param>
+public sealed record StaffProfile(Guid Id, string DisplayName, string Email, bool TermsAccepted);
 
 /// <summary>A staff user.</summary>
 /// <param name="Id">Identifier.</param>
@@ -365,18 +408,6 @@ public interface IRefreshTokenRepository
     /// <param name="cancellationToken">Cancellation.</param>
     Task RevokeAsync(Guid id, DateTimeOffset now, Guid? replacedById, CancellationToken cancellationToken);
 
-    /// <summary>Revokes every active token of the user (reuse detected).</summary>
-    /// <param name="staffUserId">User identifier.</param>
-    /// <param name="now">Revocation time.</param>
-    /// <param name="cancellationToken">Cancellation.</param>
-    Task RevokeAllAsync(Guid staffUserId, DateTimeOffset now, CancellationToken cancellationToken);
-
-    /// <summary>Revokes every active token of the user except one (the current session).</summary>
-    /// <param name="staffUserId">User identifier.</param>
-    /// <param name="keepId">Token of the session that stays open.</param>
-    /// <param name="now">Revocation time.</param>
-    /// <param name="cancellationToken">Cancellation.</param>
-    Task RevokeAllExceptAsync(Guid staffUserId, Guid keepId, DateTimeOffset now, CancellationToken cancellationToken);
 }
 
 /// <summary>A refresh token row.</summary>
@@ -386,7 +417,94 @@ public interface IRefreshTokenRepository
 /// <param name="IssuedAt">Issue time.</param>
 /// <param name="ExpiresAt">Expiry time.</param>
 /// <param name="RevokedAt">Revocation time.</param>
-public sealed record RefreshTokenRecord(Guid Id, Guid StaffUserId, byte[] TokenHash, DateTimeOffset IssuedAt, DateTimeOffset ExpiresAt, DateTimeOffset? RevokedAt);
+/// <param name="SessionId">Session (phone) the token belongs to; null for tokens issued before sessions existed.</param>
+/// <param name="ReplacedById">Token that replaced it when it was rotated; null when it was closed by a logout or a new login.</param>
+public sealed record RefreshTokenRecord(
+    Guid Id, Guid StaffUserId, byte[] TokenHash, DateTimeOffset IssuedAt, DateTimeOffset ExpiresAt, DateTimeOffset? RevokedAt,
+    Guid? SessionId = null, Guid? ReplacedById = null);
+
+/// <summary>
+/// Sessions of staff users, one per phone (decided 10-dec-2026). Revoking a session also revokes its refresh
+/// tokens, so one phone can be signed out without touching the others.
+/// </summary>
+public interface IStaffSessionRepository
+{
+    /// <summary>Inserts a session; the device key is stored only as a keyed hash.</summary>
+    /// <param name="session">New session.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    Task AddAsync(StaffSession session, CancellationToken cancellationToken);
+
+    /// <summary>Revokes the open sessions of the user on one phone (a new login on that phone replaces them).</summary>
+    /// <param name="staffUserId">User identifier.</param>
+    /// <param name="deviceKey">Device key (<see cref="Auth.DeviceInfo.Key"/>).</param>
+    /// <param name="now">Revocation time.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    Task RevokeDeviceAsync(Guid staffUserId, string deviceKey, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>Records that the session was used (on every refresh).</summary>
+    /// <param name="sessionId">Session identifier.</param>
+    /// <param name="now">Time of use.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    Task TouchAsync(Guid sessionId, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>Revokes one session and its tokens (logout).</summary>
+    /// <param name="sessionId">Session identifier.</param>
+    /// <param name="now">Revocation time.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    Task RevokeAsync(Guid sessionId, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>Revokes every session and token of the user (refresh token reuse detected).</summary>
+    /// <param name="staffUserId">User identifier.</param>
+    /// <param name="now">Revocation time.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    Task RevokeAllAsync(Guid staffUserId, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>Revokes every session and token of the user except one session (e-mail change).</summary>
+    /// <param name="staffUserId">User identifier.</param>
+    /// <param name="keepSessionId">Session that stays open.</param>
+    /// <param name="now">Revocation time.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    Task RevokeAllExceptAsync(Guid staffUserId, Guid keepSessionId, DateTimeOffset now, CancellationToken cancellationToken);
+}
+
+/// <summary>A session of a staff user on one phone.</summary>
+/// <param name="Id">Identifier; it is also the <c>sid</c> claim of every access token of the session.</param>
+/// <param name="StaffUserId">Owner.</param>
+/// <param name="DeviceKey">Device key; stored only as a keyed hash.</param>
+/// <param name="DeviceLabel">Model and system the app reported (for example "Samsung SM-A546E - Android 14"), or null.</param>
+/// <param name="CreatedAt">Login time.</param>
+public sealed record StaffSession(Guid Id, Guid StaffUserId, string DeviceKey, string? DeviceLabel, DateTimeOffset CreatedAt);
+
+/// <summary>Wrong passwords per e-mail and phone (brute-force protection that never closes open sessions).</summary>
+public interface ILoginFailureRepository
+{
+    /// <summary>Counts the recent failures of an e-mail, on one phone and on all phones.</summary>
+    /// <param name="email">E-mail typed in the login (hashed by the implementation; it may not belong to anyone).</param>
+    /// <param name="deviceKey">Device key.</param>
+    /// <param name="since">Start of the window.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    Task<LoginFailureStats> GetStatsAsync(string email, string deviceKey, DateTimeOffset since, CancellationToken cancellationToken);
+
+    /// <summary>Records one failure and deletes a batch of failures older than a day.</summary>
+    /// <param name="email">E-mail typed in the login.</param>
+    /// <param name="deviceKey">Device key.</param>
+    /// <param name="failedAt">Failure time.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    Task AddAsync(string email, string deviceKey, DateTimeOffset failedAt, CancellationToken cancellationToken);
+
+    /// <summary>Forgets the failures of an e-mail on one phone (after a successful login there).</summary>
+    /// <param name="email">E-mail.</param>
+    /// <param name="deviceKey">Device key.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    Task ClearAsync(string email, string deviceKey, CancellationToken cancellationToken);
+}
+
+/// <summary>Recent failed logins of an e-mail.</summary>
+/// <param name="DeviceFailures">Failures from this phone.</param>
+/// <param name="DeviceLastFailure">Last failure from this phone.</param>
+/// <param name="EmailFailures">Failures from any phone.</param>
+/// <param name="EmailLastFailure">Last failure from any phone.</param>
+public sealed record LoginFailureStats(int DeviceFailures, DateTimeOffset? DeviceLastFailure, int EmailFailures, DateTimeOffset? EmailLastFailure);
 
 /// <summary>Append-only audit trail.</summary>
 public interface IAuditLog

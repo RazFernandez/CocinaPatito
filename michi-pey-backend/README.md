@@ -34,6 +34,7 @@ Después, dentro de `vagrant ssh`:
 | `bash /vagrant/scripts/run-worker.sh` | Webhooks, vencimiento de QRs y conciliación |
 | `bash /vagrant/scripts/tunnel.sh` | URL pública de ngrok para los webhooks de Pey |
 | `bash /vagrant/scripts/test.sh` | Pruebas unitarias y de integración |
+| `bash /vagrant/scripts/reset-staff-password.sh` | Pone una contraseña nueva a un usuario y cierra sus sesiones (la app no tiene "Olvidé mi contraseña") |
 | `bash /vagrant/scripts/db-backup.sh` | Respaldo de la base en `%LOCALAPPDATA%\MichiPey\backups` |
 | `sudo michipey-services status` | Estado de PostgreSQL y RabbitMQ |
 
@@ -54,7 +55,7 @@ src/MichiPey.Application    casos de uso y puertos (hexagonal)
 src/MichiPey.Infrastructure Dapper, Pey, cifrado, Wolverine/RabbitMQ
 src/MichiPey.Api            endpoints, JWT, webhook de Pey y SSE
 src/MichiPey.Worker         procesa webhooks, vence QRs y concilia con Pey
-src/MichiPey.Tools          migrate · seed-bank-account · seed-staff (rol dueño)
+src/MichiPey.Tools          migrate · seed-bank-account · seed-staff · reset-password (rol dueño)
 tests/                      xUnit v3 + Shouldly + NSubstitute + WireMock
 ```
 
@@ -66,15 +67,18 @@ Cada usuario solo ve y opera las cuentas que él creó; las de otro responden `4
 | Método y ruta | Uso |
 |---|---|
 | `POST /api/auth/register` | Registro abierto del personal (sin tokens; después, login) |
-| `POST /api/auth/login` · `refresh` · `logout` | Sesión del personal (JWT ES256, refresh rotativo) |
-| `GET /api/auth/me` · `PATCH /api/auth/me` | Perfil propio: nombre y correo (cambiar el correo pide la contraseña actual) |
+| `POST /api/auth/login` · `refresh` · `logout` | Sesión del personal por teléfono (`X-Device-Id`; JWT ES256, refresh rotativo). 5 contraseñas incorrectas pausan 5 min solo ese teléfono |
+| `GET /api/auth/me` · `PATCH /api/auth/me` | Perfil propio: nombre, correo y `termsAccepted` (cambiar el correo pide la contraseña actual) |
+| `POST /api/auth/me/terms` | Aceptar términos y aviso de privacidad; sin aceptarlos, lo demás responde `403 TERMS_ACCEPTANCE_REQUIRED` |
 | `GET /api/bank-accounts` | Cuentas receptoras |
 | `POST /api/bills` | Crear cuenta (`EQUAL` o `CUSTOM`, de 1 a 20 personas) |
 | `GET /api/bills?status=OPEN` | Cuentas abiertas del usuario, para retomar un cobro |
 | `GET /api/bills/{id}` | Estado, personas y QR activo |
 | `POST /api/bills/{id}/participants/{pid}/qr` | Emitir QR. Responde 429 con `Retry-After` si pasaron menos de 15 s. |
 | `POST /api/bills/{id}/cancel` | Cancelar (solo sin pagos) |
+| `POST /api/bills/{id}/close` | Cerrar con pendientes (solo si ya pagó alguien); queda `CLOSED` |
 | `GET /api/bills/{id}/events` | SSE con los cambios de la cuenta |
+| `GET /api/payments/alerts` | Pagos que no coinciden (de menos, de más, repetidos o de cobros cerrados o cancelados), últimos 7 días |
 | `POST /webhooks/pey` | Webhook de Pey (firma Standard Webhooks) |
 
 **Pruebas manuales paso a paso: [docs/09-guia-pruebas-manuales.md](docs/09-guia-pruebas-manuales.md).**

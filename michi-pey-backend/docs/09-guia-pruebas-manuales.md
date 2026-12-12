@@ -5,7 +5,7 @@ Cómo probar a mano la API, el Worker, la base, los eventos en vivo y los webhoo
 | Parte | Qué prueba | ¿Necesita API key de Pey? | Tiempo |
 |---|---|---|---|
 | [A](#a-preparación) | Preparación | No | 15 min la primera vez |
-| [B](#b-flujo-sin-pey) | Login, cuentas, reparto, validaciones, SSE y cancelación | No | 15 min |
+| [B](#b-flujo-sin-pey) | Login, cuentas, reparto, validaciones, SSE, cancelación, cierre y contraseña olvidada | No | 20 min |
 | [C](#c-webhooks-sin-pey) | Firma, duplicados y rechazo de webhooks | No | 5 min |
 | [D](#d-flujo-completo-con-pey) | **Flujo completo**: QR real, pago y webhook real por ngrok | Sí | 15 min |
 | [E](#e-casos-de-pago-y-vencimiento) | QR repetido, vencimiento y webhook perdido | Sí | 30 min |
@@ -100,6 +100,8 @@ En la terminal 3 de A2 (la de pruebas, no la de la API ni la del Worker), copien
 ```bash
 API=http://127.0.0.1:8080
 TOKEN=""
+# Identificador de instalación de esta terminal, como el que genera la app (encabezado X-Device-Id)
+DEVICE=$(cat /proc/sys/kernel/random/uuid)
 
 # api METODO RUTA [JSON]  -> muestra el código HTTP y la respuesta; la guarda en $BODY
 api() {
@@ -116,7 +118,8 @@ login() {
   local out
   out=$( source /vagrant/scripts/lib/common.sh; load_env_file "$MICHIPEY_ENV_FILE"
          jq -n '{email: env.DEV_STAFF_EMAIL, password: env.DEV_STAFF_PASSWORD}' |
-         curl -sS "$API/api/auth/login" -H "Content-Type: application/json" -d @- )
+         curl -sS "$API/api/auth/login" -H "Content-Type: application/json" \
+           -H "X-Device-Id: $DEVICE" -H "X-Device-Name: Terminal de pruebas" -d @- )
   TOKEN=$(jq -r '.accessToken // empty' <<<"$out"); REFRESH=$(jq -r '.refreshToken // empty' <<<"$out")
   if [[ -n "$TOKEN" ]]; then
     echo "Sesión de $(jq -r .displayName <<<"$out"), vence $(jq -r .accessTokenExpiresAt <<<"$out")"
@@ -157,8 +160,20 @@ login
 api GET /api/auth/me
 ```
 
-Esperado: `Sesión de …` y `HTTP 200` con su nombre. El token dura 15 minutos; si algo empieza a responder 401, vuelvan
-a ejecutar `login`.
+Esperado: `Sesión de …` y `HTTP 200` con su nombre y `termsAccepted`. El token dura 15 minutos; si algo empieza a
+responder 401, vuelvan a ejecutar `login`.
+
+Los usuarios creados con `seed-staff` empiezan **sin** términos aceptados (`"termsAccepted": false`) y todo lo demás
+responde `403 TERMS_ACCEPTANCE_REQUIRED`. Acéptenlos una vez:
+
+```bash
+api GET /api/bank-accounts
+api POST /api/auth/me/terms '{"accepted":true}'
+api GET /api/bank-accounts
+```
+
+Esperado: `HTTP 403` con `TERMS_ACCEPTANCE_REQUIRED` (solo si aún no los aceptaban), `HTTP 200` con
+`"termsAccepted": true` y `HTTP 200` con la lista. Aceptar otra vez responde `200` y no cambia nada.
 
 ### B2. Crear una cuenta en partes iguales
 
@@ -259,30 +274,97 @@ api POST /api/auth/refresh "{\"refreshToken\":\"$VIEJO\"}"
 api POST /api/auth/refresh "{\"refreshToken\":\"$REFRESH\"}"
 ```
 
-Esperado: `200`, `401` (un refresh no se puede usar dos veces) y `401` (al detectar la reutilización se cierra toda la
-sesión). Para cerrar sesión de forma normal:
+Esperado: `200`, `401` (un refresh no se puede usar dos veces) y `401` (al detectar la reutilización se cierran todas
+las sesiones del usuario). Para cerrar sesión de forma normal:
 
 ```bash
-sleep 60; login
+login
 api POST /api/auth/logout "{\"refreshToken\":\"$REFRESH\"}"
 ```
 
-Esperado: `HTTP 204`. El `sleep` es por el límite de B7, que cuenta `login` y `refresh` juntos.
+Esperado: `HTTP 204`. Logout cierra solo la sesión de este "teléfono" (`$DEVICE`).
 
-### B7. Bloqueo por fuerza bruta
+### B7. Pausa por contraseñas incorrectas (solo en este teléfono)
 
-```bash
-sleep 60
-for i in 1 2 3 4 5 6; do
-  api POST /api/auth/login '{"email":"nadie@example.com","password":"incorrecta-123"}' | head -1
-done
-```
-
-Esperado: cinco `HTTP 401` y después `HTTP 429`. Esperen un minuto y ejecuten `login` antes de seguir.
+Cinco contraseñas incorrectas para un correo desde el mismo `X-Device-Id` pausan 5 minutos **ese** teléfono para
+**ese** correo. No cierra ninguna sesión y otro teléfono entra normal (guía 11, 5.8).
 
 ```bash
-sleep 60; login
+intento() {  # intento CORREO CONTRASEÑA ID-DE-TELÉFONO
+  curl -sS "$API/api/auth/login" -H "Content-Type: application/json" -H "X-Device-Id: $3" \
+    -d "{\"email\":\"$1\",\"password\":\"$2\"}" -o /dev/null -w 'HTTP %{http_code}\n'
+}
+for i in 1 2 3 4 5 6; do intento nadie@example.com incorrecta-123 "$DEVICE"; done
+curl -sS "$API/api/auth/login" -H "Content-Type: application/json" -H "X-Device-Id: $DEVICE" -i \
+  -d '{"email":"nadie@example.com","password":"incorrecta-123"}' | grep -iE '^retry-after|code'
+intento nadie@example.com incorrecta-123 "$(cat /proc/sys/kernel/random/uuid)"
+login
 ```
+
+Esperado: cinco `HTTP 401` y después `HTTP 429`; el encabezado `Retry-After` y `"code":"LOGIN_TEMPORARILY_LOCKED"`
+con `retryAfterSeconds` (300 o menos); desde otro teléfono, `HTTP 401` (no está en pausa); y `login` con su usuario
+funciona, porque la pausa es por correo y teléfono. La pausa también aplica a correos que no existen, para no revelar
+cuáles tienen cuenta.
+
+```bash
+sql "SELECT count(*) AS fallidos FROM michipey.login_failure
+     WHERE failed_at > now() - interval '15 minutes';"
+sql "SELECT device_label, created_at, last_seen_at, revoked_at
+     FROM michipey.staff_session ORDER BY created_at DESC LIMIT 3;"
+```
+
+Esperado: los intentos guardados (correo e identificador solo como HMAC) y sus sesiones con la etiqueta
+`Terminal de pruebas`.
+
+### B8. Cerrar un cobro con pendientes y pagos por revisar
+
+Cerrar necesita al menos un pago. Sin Pey, se simula en la base **local**: Ana debía $50 y "pagó" $60.
+
+```bash
+api POST /api/bills '{"title":"Mesa 7","totalAmount":100,"splitMethod":"EQUAL",
+  "participants":[{"label":"Ana"},{"label":"Luis"}]}' >/dev/null
+CIERRE=$(jq -r .id <<<"$BODY"); ANA=$(jq -r '.participants[0].id' <<<"$BODY")
+LUIS=$(jq -r '.participants[1].id' <<<"$BODY")
+api POST /api/bills/$CIERRE/close
+sql "UPDATE michipey.bill_participant SET status='PAID', paid_at=now() WHERE id='$ANA';
+  INSERT INTO michipey.codi_qr_attempt (id, participant_id, pey_codi_qr_id, encryption_key_version,
+    amount_requested, pey_num_ref, status, issued_at, expires_at, burned_at)
+  VALUES (uuidv7(), '$ANA', 'prueba-$ANA', 1, 50, '0000001', 'PAID',
+    now(), now() + interval '20 min', now());
+  INSERT INTO michipey.payment (id, codi_qr_attempt_id, source, pey_transaction_id, currency_code,
+    amount, paid_at, is_unexpected, unexpected_reason)
+  SELECT uuidv7(), id, 'RECONCILIATION', 'prueba-$ANA', 'MXN', 60, now(), true, 'OVERPAID'
+  FROM michipey.codi_qr_attempt WHERE participant_id='$ANA';"
+api POST /api/bills/$CIERRE/close
+api GET /api/bills/$CIERRE
+api POST /api/bills/$CIERRE/participants/$LUIS/qr
+api GET /api/payments/alerts
+```
+
+| Llamada | Esperado |
+|---|---|
+| 1. Cerrar sin pagos | `HTTP 409` `BILL_HAS_NO_PAYMENTS` |
+| 2. Cerrar con un pago | `HTTP 204`; quien tenga abierto el SSE recibe `BILL_CLOSED` y el flujo se cierra |
+| 3. Ver la cuenta | `"status": "CLOSED"`, `closedAt` con fecha, `paidAmount` 50 y `pendingAmount` 50 |
+| 4. Pedir el QR de Luis | `HTTP 409` `BILL_NOT_OPEN` |
+| 5. Pagos por revisar | El pago de Ana: `"reason": "OVERPAID"`, `amountPaid` 60 y `amountExpected` 50 |
+
+Cada usuario solo ve los pagos por revisar de sus cuentas, de los últimos 7 días.
+
+### B9. Contraseña olvidada
+
+La app no tiene "Olvidé mi contraseña"; quien administra MichiPey pone una nueva:
+
+```bash
+bash /vagrant/scripts/reset-staff-password.sh
+```
+
+Pide el correo y la contraseña nueva dos veces (no se ve al escribirla). Esperado: `Password changed …; every session
+of that user was closed`. La contraseña anterior deja de servir y los teléfonos de ese usuario vuelven al login. Con un
+correo que no existe dice `No active staff user has that e-mail` y no cambia nada.
+
+Háganlo con un usuario de prueba (por ejemplo, uno registrado con la carpeta 7 de Postman). Si cambian la del usuario
+de `DEV_STAFF_EMAIL`, actualicen también `DEV_STAFF_PASSWORD` en `michipey.env` o `login` dejará de funcionar.
 
 ---
 
@@ -414,7 +496,9 @@ el Worker registra `new payment: False` al procesar el webhook: también es corr
 | Caso | Cómo probarlo | Esperado |
 |---|---|---|
 | QR pedido muy rápido | Emitan un QR y vuelvan a pedirlo antes de 15 s | 429 `QR_REQUESTED_TOO_SOON` con `retryAfterSeconds` |
-| QR reemplazado | Pídanlo de nuevo después de 15 s | 201 con otro `attemptId`; el anterior queda `REPLACED` y sin su texto |
+| QR reemplazado | Pídanlo de nuevo después de 15 s | 201 con otro `attemptId`; el anterior queda `REPLACED` y sin su texto, pero Pey no lo anula: el Worker lo sigue revisando |
+| Pago de un QR reemplazado | Guarden el primer QR, pidan otro y paguen **el primero** | La persona queda `PAID` y el segundo QR se cancela |
+| Cerrar con pagos | Cuenta de 2 personas con un pago hecho, y `api POST /api/bills/$BILL/close` | 204; la cuenta queda `CLOSED` |
 | Cancelar con pagos | Cuenta de 2 personas con un pago hecho, y `api POST /api/bills/$BILL/cancel` | 409 `BILL_HAS_PAYMENTS` |
 | QR de quien ya pagó | En esa misma cuenta, pidan el QR de la persona pagada | 409 `PARTICIPANT_ALREADY_PAID` |
 | Vencimiento | Ver abajo | `QR_EXPIRED` en el SSE; el intento queda `EXPIRED` y sin su texto |
@@ -459,9 +543,10 @@ mensajes que no se pudieron procesar (por ejemplo, los de la parte C).
 
 ### Postman, Insomnia o Bruno
 
-Hay una colección lista con 44 peticiones y sus verificaciones: `tests/postman/MichiPey.postman_collection.json`.
-Repite las partes B y C; la carpeta 6 emite un QR real con Pey, y la carpeta 7 prueba el registro, la edición del
-perfil y que un usuario no ve ni cancela las cuentas de otro.
+Hay una colección lista con 60 peticiones y sus verificaciones: `tests/postman/MichiPey.postman_collection.json`.
+Repite las partes B y C; la carpeta 6 emite un QR real con Pey; la carpeta 7 prueba el registro, los términos, la
+edición del perfil (también `EMAIL_UNCHANGED`) y que un usuario no ve ni cancela las cuentas de otro; y la carpeta 8
+prueba la pausa por contraseñas incorrectas en un teléfono mientras otro entra normal.
 
 La colección no guarda variables. Todas viven en tres entornos, uno por archivo en la misma carpeta:
 
@@ -476,10 +561,13 @@ La colección no guarda variables. Todas viven en tres entornos, uno por archivo
    `staffPassword` (los `DEV_STAFF_*` de `michipey.env`) y `webhookSecret` (`PEY_WEBHOOK_SECRET`).
 3. Selecciónenlo en el selector de entornos (arriba a la derecha).
 4. Con la API encendida, ejecuten las carpetas 1 a 5 con el *Runner*. La carpeta 6 ejecútenla aparte.
-5. La carpeta 7 también va aparte, al menos un minuto después de las otras. Crea un usuario de prueba nuevo en cada
-   ejecución (`QA-<número>@example.com`), le cambia el nombre y el correo, y tarda cerca de 2 minutos: cada petición
-   espera 12.5 segundos para no pasar el límite de 5 por minuto por IP. Al terminar, la sesión guardada en el entorno es
-   la de ese usuario; vuelvan a ejecutar "Login" de la carpeta 1 para regresar a la suya.
+5. Las carpetas 7 y 8 van aparte. Cada ejecución crea usuarios de prueba nuevos (`QA-<número>@example.com` y
+   `lock-<número>@example.com`); el registro admite 5 por minuto por IP, así que no las ejecuten más de una vez por
+   minuto. Al terminar, la sesión guardada en el entorno es la del usuario de prueba; vuelvan a ejecutar "Login" de la
+   carpeta 1 para regresar a la suya.
+6. La carpeta 1 acepta los términos de su usuario si faltaban ("Aceptar términos (si faltaban)"); en production se
+   salta, así que ese usuario debe aceptarlos desde la app.
+7. Cada entorno genera su propio `deviceId` la primera vez (el `X-Device-Id` del login), como haría la app.
 
 Protecciones que trae la colección:
 
@@ -503,7 +591,10 @@ Postman, ni exporten un entorno con valores.
 | `Connection refused` en el 8080 (o en el 48080 desde Windows) | La API no está iniciada o sigue compilando: revisen la terminal 1 |
 | `vagrant up` dice que un puerto está ocupado | Otro contenedor (`cocinapatito-dev`) u otro programa lo usa: `docker ps` y `Get-NetTCPConnection -LocalPort <puerto> -State Listen`. Si no pueden liberarlo, cámbienlo con su variable `MICHIPEY_HOST_*` (tabla D28 de docs/08) |
 | 401 en todo | El token venció (15 min): `login` |
-| 429 al iniciar sesión | Más de 5 intentos en un minuto: esperen 60 s |
+| 429 `LOGIN_TEMPORARILY_LOCKED` al iniciar sesión | 5 contraseñas incorrectas desde este teléfono: esperen los segundos de `Retry-After` (máximo 5 min) o usen otro `X-Device-Id` |
+| 429 sin `code` | Límite por minuto (login 20, registro 5, refresh 60 por IP; perfil 10 por usuario): esperen 60 s |
+| 403 `TERMS_ACCEPTANCE_REQUIRED` | El usuario no ha aceptado los términos: `api POST /api/auth/me/terms '{"accepted":true}'` (B1) |
+| 400 al iniciar sesión con `X-Device-Name` | El encabezado tiene acentos o símbolos como `·`: solo ASCII |
 | 404 `BANK_ACCOUNT_NOT_FOUND` al crear una cuenta | `PEY_BANK_ACCOUNT_ID` estaba vacío: llénenlo y ejecuten `bootstrap.sh` |
 | 503 `PEY_NOT_CONFIGURED` | Falta `PEY_API_KEY`, o no reiniciaron la API después de ponerla |
 | 502 `PEY_REJECTED` | Pey rechazó la petición; el código de Pey sale en la terminal de la API (key o `bankAccountId` incorrectos, CoDi inactivo) |

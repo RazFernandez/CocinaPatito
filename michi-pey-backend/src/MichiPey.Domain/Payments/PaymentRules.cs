@@ -30,6 +30,9 @@ public enum UnexpectedPaymentReason
 
     /// <summary>The bill was cancelled.</summary>
     BillCancelled = 5,
+
+    /// <summary>The staff had already closed the bill.</summary>
+    BillClosed = 6,
 }
 
 /// <summary>What to do with a confirmed payment.</summary>
@@ -54,7 +57,7 @@ public sealed record PaymentDecision(bool CountsAsPaid, UnexpectedPaymentReason?
 /// </example>
 public static class PaymentRules
 {
-    /// <summary>Applies the rules in order: unknown QR, cancelled bill, already paid, amount.</summary>
+    /// <summary>Applies the rules in order: unknown QR, cancelled bill, already paid, closed bill, amount.</summary>
     /// <param name="bill">Bill of the QR, or null when the QR is unknown.</param>
     /// <param name="attempt">QR attempt, or null when unknown.</param>
     /// <param name="amount">Amount Pey reports as paid.</param>
@@ -74,6 +77,11 @@ public static class PaymentRules
         if (participant.IsPaid)
         {
             return new PaymentDecision(false, UnexpectedPaymentReason.AlreadyPaid);
+        }
+
+        if (bill.Status == BillStatus.Closed)
+        {
+            return new PaymentDecision(false, UnexpectedPaymentReason.BillClosed);
         }
 
         if (amount < participant.ShareAmount)

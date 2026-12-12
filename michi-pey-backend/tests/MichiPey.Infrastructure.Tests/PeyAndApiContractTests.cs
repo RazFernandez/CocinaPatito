@@ -194,6 +194,7 @@ public sealed class ApiContractTests
     [InlineData(DomainErrors.ShareBelowMinimum, 422)]
     [InlineData(DomainErrors.ParticipantAlreadyPaid, 409)]
     [InlineData(DomainErrors.BillNotOpen, 409)]
+    [InlineData(DomainErrors.BillHasNoPayments, 409)]
     [InlineData(DomainErrors.ParticipantNotFound, 404)]
     [InlineData(DomainErrors.QrRequestedTooSoon, 429)]
     public void Domain_errors_map_to_http_statuses(string code, int status)

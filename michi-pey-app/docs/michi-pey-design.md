@@ -12,7 +12,7 @@
 
 * **Público objetivo:** Micronegocios, comercios locales y grupos de personas en la Ciudad de México.
 
-* **Flujo principal:** Cobros digitales sin comisión mediante **CoDi** (API de **Pey**) con **códigos QR dinámicos**: uno por persona, vigencia de 20 minutos y destrucción al pagarse. Las notificaciones *push* de CoDi **no** están en esta versión (ver `01-decisiones-tecnicas-frontend.md`, §1). La app nunca habla con Pey: todo pasa por el backend, que avisa los pagos en vivo por SSE.
+* **Flujo principal:** Cobros digitales sin comisión mediante **CoDi** (API de **Pey**) con **códigos QR dinámicos**: uno por persona, vigencia de 20 minutos; la app deja de mostrarlo al pagarse o vencer. Las notificaciones *push* de CoDi **no** están en esta versión (ver `01-decisiones-tecnicas-frontend.md`, §1). La app nunca habla con Pey: todo pasa por el backend, que avisa los pagos en vivo por SSE.
 
 * **Dirección estética:** Cálida, casera, artesanal y de barrio confiable. Inspirada en barro terracota, papel crema, café de olla y cerámica mexicana.
 
@@ -39,7 +39,7 @@
 Los wireframes viven en dos carpetas dentro de `michi-pey-app/docs/`:
 
 * **`low-fidelity-wireframes/`**: wireframes de bajo nivel, sin colores ni decoración; únicamente el esqueleto (*backbone*) estructural.
-* **`high-fidelity-wireframes/`**: los 5 flujos (`01` a `05`) ya vestidos con la identidad de MichiPey. Son la referencia de qué pantallas existen y qué hace cada botón (la numeración `1.1`, `2.6`, etc. que usan los demás documentos sale de aquí).
+* **`high-fidelity-wireframes/`**: los 8 flujos (`01` a `08`) ya vestidos con la identidad de MichiPey. El 10 de diciembre de 2026 se agregaron `06` (retomar cobros pendientes), `07` (avisos de cuenta y pausa en el teléfono) y `08` (aceptar términos); cada uno tiene un PDF de dos páginas con el tablero y sus decisiones de diseño. Son la referencia de qué pantallas existen y qué hace cada botón (la numeración `1.1`, `2.6`, etc. que usan los demás documentos sale de aquí). El 12 de diciembre de 2026 se corrigieron los flujos `01` a `08` para que digan lo mismo que el backend; la lista de pantallas está en `03-diferencias-contrato-front-back.md`, sección 6.
 
 **Reglas para los agentes de IA al construir vistas:**
 
@@ -51,13 +51,15 @@ Los wireframes viven en dos carpetas dentro de `michi-pey-app/docs/`:
 
 ## 4. Arquitectura Obligatoria de Carpetas y Archivos (Flutter)
 
+El árbol completo de carpetas de la app está en [`05-arquitectura-frontend.md`](05-arquitectura-frontend.md), sección 3; aquí solo aparece lo que exige el diseño.
+
 El agente de IA **DEBE** respetar esta estructura de directorios y separar las configuraciones en **tres archivos independientes** dentro de `lib/constants/`:
 
 ```
 michi-pey-app/
 ├── docs/
 │   ├── low-fidelity-wireframes/     # Wireframes de bajo nivel (esqueleto de vistas)
-│   └── high-fidelity-wireframes/    # Flujos 01 a 05 con la identidad visual
+│   └── high-fidelity-wireframes/    # Flujos 01 a 08 con la identidad visual
 ├── assets/
 │   └── svg/                         # Todos los archivos .svg (NUNCA inline en código Dart)
 │       └── michipey_logo.svg
@@ -73,14 +75,15 @@ michi-pey-app/
 
 ### Dependencias y declaración de assets en `pubspec.yaml`
 
-Este bloque muestra solo lo que exige el sistema de diseño. La lista completa de dependencias y sus versiones se decide en `01-decisiones-tecnicas-frontend.md` (DF1–DF12); si hay diferencia, manda ese documento.
+Este bloque muestra solo lo que exige el sistema de diseño. La lista completa de dependencias y sus versiones se decide en `01-decisiones-tecnicas-frontend.md` (DF1–DF13); si hay diferencia, manda ese documento.
 
 ```
 dependencies:
   flutter:
     sdk: flutter
-  google_fonts: ^8.0.0      # DF2 en 01-decisiones-tecnicas-frontend.md
-  flutter_svg: ^2.3.0       # DF3 en 01-decisiones-tecnicas-frontend.md
+  material_ui: ^1.13.0      # Material de Flutter: reemplaza a flutter/material.dart (obsoleto desde Flutter 3.47)
+  google_fonts: ^9.0.0      # DF2 en 01-decisiones-tecnicas-frontend.md
+  flutter_svg: ^2.6.0       # DF3 en 01-decisiones-tecnicas-frontend.md
 
 flutter:
   uses-material-design: true
@@ -105,7 +108,7 @@ flutter:
 ### Implementación base: `lib/constants/color_scheme.dart`
 
 ```
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'fonts.dart';
 
 /// Colores base y tokens semánticos de MichiPey.
@@ -301,7 +304,7 @@ Se definen **4 fuentes complementarias** (disponibles en Google Fonts) con roles
 
 ```
 import 'dart:ui';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'color_scheme.dart';
 
@@ -438,7 +441,7 @@ SvgPicture.asset(
 Tanto `color_scheme.dart` como `fonts.dart` se inyectan de forma centralizada en `MaterialApp`:
 
 ```
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'constants/color_scheme.dart';
 
@@ -478,7 +481,7 @@ class MichiPeyApp extends StatelessWidget {
 
 1. **El QR es el cobro:** En las pantallas de cobro, la acción principal (`MichiColors.primary`) es **generar o mostrar el QR CoDi** de la persona. No hay envío por notificación *push* en esta versión.
 
-2. **Contenedor del QR CoDi:** El código QR debe renderizarse **siempre** sobre un contenedor con `MichiColors.qrSurfacePureWhite` (`#FFFFFF`), `padding` generoso (`16`–`24dp`) y bordes redondeados (`16`–`20dp`) para asegurar lectura instantánea por cualquier app bancaria en Android.
+2. **Contenedor del QR CoDi:** El código QR debe renderizarse **siempre** sobre un contenedor con `MichiColors.qrSurfacePureWhite` (`#FFFFFF`), `padding` generoso (`16`–`24dp`) y bordes redondeados (`16`–`20dp`) para asegurar lectura instantánea por cualquier app bancaria en Android. **Sin logotipo encima del QR.**
 
 3. **Actualización en vivo (avisos SSE del backend):** Pey avisa al backend por webhook y el backend avisa a la app por SSE (`11-consumo-api-frontend.md` del backend, §7). Un pago **solo** se marca como pagado cuando lo confirma el backend:
 
@@ -486,6 +489,10 @@ class MichiPeyApp extends StatelessWidget {
 
    * **Pagado:** Transición suave a `successContainer` e ícono `success`. El QR se destruye de la vista inmediatamente al confirmarse el pago.
 
-   * **Expirado / Error:** Contenedor `errorContainer`, texto `error` y botón directo para generar un nuevo cobro.
+   * **Expirado / Error:** Contenedor `errorContainer`, texto `error` y botón directo para generar un QR nuevo **para la misma persona**. Pey no avisa de pagos rechazados: el personal abre esta pantalla con "¿No pasó el pago?" (`2.11`).
+
+   * **Sin estado "Validando pago":** mientras no llegue la confirmación, la pantalla dice "Esperando pago…".
+
+   * **Pago por revisar:** contenedor `warningContainer`; nombre, monto recibido y monto esperado, nunca un `id` (`6.10–6.12`).
 
 4. **Contraste y legibilidad bajo el sol (micronegocios):** Nunca colocar texto en `MichiColors.warning` (`#E8A838`) sobre `MichiColors.secondary` (`#FAF3E8`). Usar siempre `MichiColors.tertiary` (`#3B2820`) o `MichiColors.onWarningContainer` (`#634208`).

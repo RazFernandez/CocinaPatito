@@ -18,7 +18,7 @@ public enum QrAttemptStatus
     /// <summary>The staff asked for a new QR for the same person. Burned.</summary>
     Replaced = 4,
 
-    /// <summary>The bill was cancelled. Burned.</summary>
+    /// <summary>The bill was cancelled or closed. Burned.</summary>
     Cancelled = 5,
 }
 
@@ -123,8 +123,9 @@ public sealed class CodiQrAttempt
     public bool HasExpired(DateTimeOffset now) => now >= ExpiresAt;
 
     /// <summary>
-    /// True while the Worker must keep asking Pey about this QR: while active, and during the late-notice
-    /// window after it expired (D15).
+    /// True while the Worker must keep asking Pey about this QR: until the late-notice window after its expiry
+    /// ends (D15). It includes replaced and cancelled QRs: Pey cannot revoke a QR, so somebody who already had it
+    /// on the phone can still pay it.
     /// </summary>
     /// <param name="now">Current time.</param>
     /// <param name="timings">QR timing settings.</param>
@@ -132,7 +133,7 @@ public sealed class CodiQrAttempt
     {
         ArgumentNullException.ThrowIfNull(timings);
         return Status == QrAttemptStatus.Active
-            || (Status == QrAttemptStatus.Expired && now < ExpiresAt + timings.LateNoticeWindow);
+            || (Status != QrAttemptStatus.Paid && now < ExpiresAt + timings.LateNoticeWindow);
     }
 
     /// <summary>Burns an active attempt: erases the scannable text and records why.</summary>

@@ -29,7 +29,7 @@ public sealed class NotFoundException(string code, string message) : Exception(m
     public string Code { get; } = code;
 }
 
-/// <summary>Creates and cancels bills.</summary>
+/// <summary>Creates, cancels and closes bills.</summary>
 /// <param name="uow">Unit of work.</param>
 /// <param name="bills">Bills.</param>
 /// <param name="attempts">QR attempts.</param>
@@ -86,7 +86,25 @@ public sealed class BillCommands(
     /// <param name="cancellationToken">Cancellation.</param>
     /// <exception cref="NotFoundException"><c>BILL_NOT_FOUND</c>: it does not exist or another user created it.</exception>
     /// <exception cref="DomainException"><c>BILL_NOT_OPEN</c> or <c>BILL_HAS_PAYMENTS</c>.</exception>
-    public async Task CancelAsync(Guid billId, Guid staffUserId, string? clientIp, CancellationToken cancellationToken)
+    public Task CancelAsync(Guid billId, Guid staffUserId, string? clientIp, CancellationToken cancellationToken) =>
+        EndAsync(billId, staffUserId, clientIp, static (bill, now) => bill.Cancel(now), "BILL_CANCELLED", BillChanges.BillCancelled, cancellationToken);
+
+    /// <summary>
+    /// Closes an open bill in which somebody paid and somebody did not (cash, or they left), and burns its active
+    /// QRs. Payments already received stay. Money that arrives later is recorded and flagged as <c>BILL_CLOSED</c>.
+    /// </summary>
+    /// <param name="billId">Bill identifier.</param>
+    /// <param name="staffUserId">Authenticated staff user.</param>
+    /// <param name="clientIp">Client IP for the audit log.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <exception cref="NotFoundException"><c>BILL_NOT_FOUND</c>: it does not exist or another user created it.</exception>
+    /// <exception cref="DomainException"><c>BILL_NOT_OPEN</c> or <c>BILL_HAS_NO_PAYMENTS</c>.</exception>
+    public Task CloseAsync(Guid billId, Guid staffUserId, string? clientIp, CancellationToken cancellationToken) =>
+        EndAsync(billId, staffUserId, clientIp, static (bill, now) => bill.Close(now), "BILL_CLOSED", BillChanges.BillClosed, cancellationToken);
+
+    private async Task EndAsync(
+        Guid billId, Guid staffUserId, string? clientIp, Action<Bill, DateTimeOffset> end, string auditAction, string change,
+        CancellationToken cancellationToken)
     {
         await uow.BeginAsync(cancellationToken);
         // The creator never changes, so checking it before taking the locks is safe.
@@ -111,7 +129,7 @@ public sealed class BillCommands(
             ?? throw new NotFoundException("BILL_NOT_FOUND", "The bill does not exist.");
 
         var now = clock.GetUtcNow();
-        bill.Cancel(now);
+        end(bill, now);
         foreach (var attempt in lockedAttempts)
         {
             attempt.Burn(QrAttemptStatus.Cancelled, now);
@@ -119,8 +137,8 @@ public sealed class BillCommands(
         }
 
         await bills.SaveStateAsync(bill, cancellationToken);
-        await audit.WriteAsync(new AuditEntry(staffUserId, "BILL_CANCELLED", "bill", bill.Id, clientIp), cancellationToken);
-        await events.PublishAsync(new BillChanged(bill.Id, BillChanges.BillCancelled, null, now));
+        await audit.WriteAsync(new AuditEntry(staffUserId, auditAction, "bill", bill.Id, clientIp), cancellationToken);
+        await events.PublishAsync(new BillChanged(bill.Id, change, null, now));
         await uow.CommitAsync(cancellationToken);
     }
 }
